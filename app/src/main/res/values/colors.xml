@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="Primary">#02603E</color>
+    <color name="Accent">#E9C006</color>
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FF6200EE</color>
+    <color name="purple_700">#FF3700B3</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF018786</color>
+    <color name="black">#63052A</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="yellow">#fd7e14</color>
+    <color name="transparent">#00FFFFFF</color>
+
+    <color name="green">#28A745</color>
+    <color name="orange">#FD7E14</color>
+
+    <color name="dot_dark_screen1">#63052A</color>
+    <color name="dot_dark_screen2">#E9C006</color>
+    <color name="dot_dark_screen3">#00695C</color>
+    <color name="dot_dark_screen4">#ef6c00</color>
+    <color name="dot_dark_screen5">#3E2723</color>
+
+    <color name="dot_light_screen1">#F8BBD0</color>
+    <color name="dot_light_screen2">#E1BEE7</color>
+    <color name="dot_light_screen3">#80CBC4</color>
+    <color name="dot_light_screen4">#FFE0B2</color>
+    <color name="dot_light_screen5">#A1887F</color>
+
+
+    <array name="dot_active">
+        <item>@color/dot_light_screen1</item>
+        <item>@color/dot_light_screen2</item>
+        <item>@color/dot_light_screen3</item>
+        <item>@color/dot_light_screen4</item>
+        <item>@color/dot_light_screen5</item>
+    </array>
+
+    <array name="dot_inactive">
+        <item>@color/dot_dark_screen1</item>
+        <item>@color/dot_dark_screen2</item>
+        <item>@color/dot_dark_screen3</item>
+        <item>@color/dot_dark_screen4</item>
+        <item>@color/dot_dark_screen5</item>
+    </array>
+
+
+    <color name="colorWhite">#B8F8F8F8</color>
+    <color name="colorGrey">#c3c3c3 </color>
+
+    <color name="holo_red_dark">#D32F2F</color>
+    <color name="holo_blue_dark">#1976D2</color>
+    <color name="holo_orange_dark">#F57C00</color>
+    <color name="holo_purple">#8E24AA</color>
+    <color name="holo_green_dark">#388E3C</color>
+
+    <!-- Text colors -->
+    <color name="text_primary">#333333</color>
+    <color name="text_secondary">#666666</color>
+
+    <!-- Background -->
+    <color name="dashboard_bg">#F4F6F9</color>
+    <color name="card_white">#FFFFFF</color>
+
+    <!-- Existing colors -->
+    <color name="menu_header_bg1">#2E7D32</color>
+    <color name="menu_text_color1">#333333</color>
+
+    <!-- New colors for vehicle tracking -->
+    <color name="path_color">#FF4081</color>
+    <color name="moving_vehicle_color">#4CAF50</color>
+    <color name="stopped_vehicle_color">#FF9800</color>
+    <color name="parked_vehicle_color">#9E9E9E</color>
+    <color name="overspeed_color">#F44336</color>
+    <color name="normal_speed_color">#4CAF50</color>
+
+    <!-- Status colors -->
+    <color name="status_online">#4CAF50</color>
+    <color name="status_offline">#F44336</color>
+    <color name="status_idle">#FF9800</color>
+
+    <!-- Background colors -->
+    <color name="card_background">#FFFFFF</color>
+    <color name="fragment_background">#F5F5F5</color>
+
+
+    <!-- Primary Colors -->
+    <color name="primary_color">#1976D2</color>
+    <color name="primary_blue">#2196F3</color>
+    <color name="primary_dark">#0D47A1</color>
+
+    <!-- Background Colors -->
+    <color name="background_color">#F5F5F5</color>
+    <color name="light_gray">#E0E0E0</color>
+    <color name="bg_gray_rounded">#F8F9FA</color>
+
+    <!-- Text Colors -->
+<!--    <color name="text_primary">#212121</color>-->
+<!--    <color name="text_secondary">#757575</color>-->
+<!--    <color name="white">#FFFFFF</color>-->
+<!--    <color name="black">#000000</color>-->
+
+    <!-- Button Colors -->
+    <color name="button_gray">#9E9E9E</color>
+    <color name="button_primary">#2196F3</color>
+    <color name="button_success">#4CAF50</color>
+
+    <!-- Border Colors -->
+    <color name="border_gray">#CCCCCC</color>
+    <color name="divider_color">#EEEEEE</color>
+
+    <!-- Status Colors -->
+    <color name="green_amount">#4CAF50</color>
+    <color name="success_green">#2E7D32</color>
+    <color name="error_red">#D32F2F</color>
+    <color name="warning_orange">#FF9800</color>
+
+    <!-- Additional UI Colors -->
+    <color name="surface_color">#FFFFFF</color>
+<!--    <color name="card_background">#FFFFFF</color>-->
+    <color name="input_background">#FAFAFA</color>
+<!--    <color name="transparent">#00000000</color>-->
+    <color name="primary_orange">#FF9800</color>
+    <color name="text_primary1">#212121</color>
+
+
+</resources>

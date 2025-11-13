@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/dashboard_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:paddingBottom="8dp">
+
+    <!-- 1. No. of Trips -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@android:color/white"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:src="@android:drawable/ic_menu_myplaces"
+                app:tint="@color/purple_700"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtTrips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="No. of Trips - "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#333"/>
+        </LinearLayout>
+    </androidx.cardview.widget.CardView>
+
+    <!-- 2. Over speeding -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@android:color/white"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:src="@android:drawable/ic_menu_compass"
+                app:tint="@color/holo_red_dark"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtOverSpeeding"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Over Speeding - "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#333"/>
+        </LinearLayout>
+    </androidx.cardview.widget.CardView>
+
+    <!-- 3. Uneven Driving -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@android:color/white"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:src="@android:drawable/ic_menu_manage"
+                android:layout_marginEnd="12dp"
+                app:tint="@color/teal_700"/>
+
+            <TextView
+                android:id="@+id/txtUnevenDriving"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Uneven Driving - "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#333"/>
+        </LinearLayout>
+    </androidx.cardview.widget.CardView>
+
+    <!-- 4. Trip Distance -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@android:color/white"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:src="@android:drawable/ic_menu_directions"
+                app:tint="@color/holo_blue_dark"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtTripDistance"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Trip Distance Covered - "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#333"/>
+        </LinearLayout>
+    </androidx.cardview.widget.CardView>
+
+    <!-- 5. Total Trip Time -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@android:color/white"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:src="@android:drawable/ic_menu_recent_history"
+                app:tint="@color/holo_orange_dark"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtTotalTripTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Total Trip Time - "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#333"/>
+        </LinearLayout>
+    </androidx.cardview.widget.CardView>
+
+    <!-- 6. Route Deviation -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@android:color/white"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:src="@android:drawable/ic_menu_mapmode"
+                app:tint="@color/holo_purple"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtRouteDeviation"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Route Deviation - "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#333"/>
+        </LinearLayout>
+    </androidx.cardview.widget.CardView>
+
+    <!-- 7. Undesignated Halt -->
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="10dp"
+        app:cardBackgroundColor="@android:color/white"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:src="@android:drawable/ic_menu_close_clear_cancel"
+                app:tint="@color/holo_green_dark"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/txtUndesignatedHalt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Undesignated Halt - "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#333"/>
+        </LinearLayout>
+    </androidx.cardview.widget.CardView>
+
+</LinearLayout>
