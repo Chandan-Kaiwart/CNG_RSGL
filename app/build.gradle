@@ -39,7 +39,7 @@ android {
 
 
     defaultConfig {
-        applicationId "com.apc.cng_rsgl"
+        applicationId "com.apc.cng_hpcl"
         minSdkVersion 21
         targetSdkVersion 34
         versionCode 2

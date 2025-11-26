@@ -6,6 +6,33 @@
     app:startDestination="@id/newDashFrag">
 
     <fragment
+        android:id="@+id/readingFragment"
+        android:name="com.apc.cng_hpcl.home.newTrans.NextTransReadingFragment"
+        android:label="Reading Screen"
+        tools:layout="@layout/next_trans_reading_frag" >
+
+
+        <action
+            android:id="@+id/action_readingFragment_to_simplifiedPhotoFrag"
+            app:destination="@id/simplifiedPhotoFrag" />
+        <action
+            android:id="@+id/action_readingFragment_to_newDashFrag"
+            app:destination="@id/newDashFrag" />
+    </fragment>
+
+        <fragment
+        android:id="@+id/simplifiedPhotoFrag"
+            android:name="com.apc.cng_hpcl.home.newTrans.SimplifiedPhotoFragment"
+            android:label="Photo Fragment"
+            tools:layout="@layout/new_trans_photo_frag"
+       >
+            <action
+                android:id="@+id/action_photoFrag_to_readingFragment"
+                app:destination="@id/readingFragment" />
+        </fragment>
+
+
+    <fragment
         android:id="@+id/challanFragment"
         android:name="com.apc.cng_hpcl.home.ChallanFragment"
         android:label="ChallanFragment">
@@ -130,7 +157,12 @@
     <fragment
         android:id="@+id/driverFragment"
         android:name="com.apc.cng_hpcl.ui.driver.DriverFragment"
-        android:label="Check LCV Status" />
+        android:label="Check LCV Status" >
+        <action
+            android:id="@+id/action_driverFragment_to_readingFragment"
+            app:destination="@id/readingFragment" />
+    </fragment>
+
     <activity
         android:id="@+id/controlRoomActivity"
         android:name="com.apc.cng_hpcl.home.controlRoom.ControlRoomActivity"

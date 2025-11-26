@@ -4,64 +4,45 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.LinearLayout
-import android.widget.Spinner
-import android.widget.TextView
-import android.widget.Toast
-import androidx.annotation.OptIn
+import android.widget.*
 import androidx.fragment.app.Fragment
-import androidx.media3.common.util.Log
-import androidx.media3.common.util.UnstableApi
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.apc.cng_hpcl.R
-import com.apc.cng_hpcl.home.ChallanNumberGenerator
 import com.google.android.material.card.MaterialCardView
-import com.google.gson.JsonObject
-import retrofit2.Call
-import retrofit2.Callback
-import retrofit2.Response
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
-import androidx.navigation.fragment.findNavController
 
 class CreateChallanFragment : Fragment() {
+    private lateinit var challanGenerator: ChallanNumberGenerator
 
     private lateinit var spinnerLCV: Spinner
-    private lateinit var layoutTransactionCheckBoxes: LinearLayout
     private lateinit var spinnerDBS: Spinner
-    private lateinit var btnSelectAll: Button
-    private lateinit var btnClearAll: Button
+    private lateinit var layoutTransactionCheckBoxes: LinearLayout
     private lateinit var tvSelectedCount: TextView
     private lateinit var cardSummary: MaterialCardView
     private lateinit var tvSummary: TextView
-    private lateinit var btnSave: Button
-    private lateinit var apiService: ApiService
-    private lateinit var challanNumberGenerator: ChallanNumberGenerator
+    private lateinit var btnSelectAll: Button
+    private lateinit var btnClearAll: Button
+    private lateinit var btnView: Button
 
-    // Spinner Items
-    private val lcvItems = mutableListOf<SpinnerItem>()
-    private val dbsItems = mutableListOf<SpinnerItem>()
-
-    // Temporary Data Storage - Store complete API responses
-    private var allLcvData = listOf<LcvData>()
-    private var allTransactionData = listOf<TransactionData>()
-    private var allStationData = listOf<StationData>()
-
-    // Selected Objects - Store currently selected items
-    private var selectedLcvData: LcvData? = null
-    private var selectedStationData: StationData? = null
-    private var mgsStationData: StationData? = null
-
-    // Multiple Transaction Selection
+    private val lcvList = mutableListOf<LCVData>()
+    private val stationList = mutableListOf<StationData>()
+    private val allStationList = mutableListOf<StationData>() // All stations including MGS
+    private val transactionList = mutableListOf<TransactionData>()
     private val selectedTransactions = mutableListOf<TransactionData>()
-    private val selectedTransactionDetails = mutableListOf<TransactionDetailsData>()
-    private val transactionCheckBoxes = mutableListOf<CheckBox>()
+
+    // API URLs
+    private val LCV_API_URL = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser//API/lcv_api.php?apicall=readLCV"
+    private val STATION_API_URL = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser/API/station_master.php?apicall=read_station"
+    private val TRANSACTION_API_URL = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser/API/challan_api.php?apicall=get_pending_transactions"
+    private val SAVE_CHALLAN_API_URL = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser//API/challan_api.php?apicall=save_challan"
+    private val TRANSACTION_DETAILS_API_URL = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser/API/challan_api.php?apicall=get_transaction_details"
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -74,483 +55,622 @@ class CreateChallanFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        challanGenerator = ChallanNumberGenerator(requireContext())
+
         initializeViews(view)
-        challanNumberGenerator = ChallanNumberGenerator(requireContext())
-        setupRetrofit()
-        setupSpinnerListeners()
-        setupButtonListeners()
-
-        // Load all data and store temporarily
-        loadAndStoreAllData()
-
-        btnSave.setOnClickListener {
-            if (validateSelections()) {
-                saveMultipleChallans()
-            }
-        }
+        setupListeners()
+        loadData()
     }
 
     private fun initializeViews(view: View) {
         spinnerLCV = view.findViewById(R.id.spinnerLCV)
-        layoutTransactionCheckBoxes = view.findViewById(R.id.layoutTransactionCheckBoxes)
         spinnerDBS = view.findViewById(R.id.spinnerDBS)
-        btnSelectAll = view.findViewById(R.id.btnSelectAll)
-        btnClearAll = view.findViewById(R.id.btnClearAll)
+        layoutTransactionCheckBoxes = view.findViewById(R.id.layoutTransactionCheckBoxes)
         tvSelectedCount = view.findViewById(R.id.tvSelectedCount)
         cardSummary = view.findViewById(R.id.cardSummary)
         tvSummary = view.findViewById(R.id.tvSummary)
-        btnSave = view.findViewById(R.id.btnView)
+        btnSelectAll = view.findViewById(R.id.btnSelectAll)
+        btnClearAll = view.findViewById(R.id.btnClearAll)
+        btnView = view.findViewById(R.id.btnView)
     }
 
-    private fun setupRetrofit() {
-        val retrofit = Retrofit.Builder()
-            .baseUrl("https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser/")
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-        apiService = retrofit.create(ApiService::class.java)
-    }
-
-    private fun setupButtonListeners() {
+    private fun setupListeners() {
         btnSelectAll.setOnClickListener {
-            transactionCheckBoxes.forEach { it.isChecked = true }
-            updateSelectedTransactions()
+            selectAllTransactions(true)
         }
 
         btnClearAll.setOnClickListener {
-            transactionCheckBoxes.forEach { it.isChecked = false }
-            updateSelectedTransactions()
-        }
-    }
-
-    // ✅ Create CheckBoxes for Transactions
-    private fun createTransactionCheckBoxes() {
-        layoutTransactionCheckBoxes.removeAllViews()
-        transactionCheckBoxes.clear()
-
-        allTransactionData.forEach { transaction ->
-            val checkBox = CheckBox(requireContext()).apply {
-                text = "${transaction.transaction_id} (${transaction.gas_transferred}kg)"
-                textSize = 12f
-                setTextColor(ContextCompat.getColor(requireContext(), android.R.color.black))
-                setPadding(8, 8, 8, 8)
-
-                setOnCheckedChangeListener { _, _ ->
-                    updateSelectedTransactions()
-                }
-            }
-
-            layoutTransactionCheckBoxes.addView(checkBox)
-            transactionCheckBoxes.add(checkBox)
-        }
-    }
-
-    // ✅ Update Selected Transactions
-    private fun updateSelectedTransactions() {
-        selectedTransactions.clear()
-        selectedTransactionDetails.clear()
-
-        transactionCheckBoxes.forEachIndexed { index, checkBox ->
-            if (checkBox.isChecked && index < allTransactionData.size) {
-                val transaction = allTransactionData[index]
-                selectedTransactions.add(transaction)
-                // Fetch transaction details for each selected transaction
-                fetchTransactionDetails(transaction.transaction_id)
-            }
+            selectAllTransactions(false)
         }
 
-        tvSelectedCount.text = selectedTransactions.size.toString()
-
-        if (selectedTransactions.isEmpty()) {
-            cardSummary.visibility = View.GONE
-        } else {
-            cardSummary.visibility = View.VISIBLE
-            updateSummary()
-        }
-    }
-
-    // ✅ Fetch Transaction Details
-    private fun fetchTransactionDetails(transactionId: String) {
-        val request = TransactionDetailsRequest(transaction_id = transactionId)
-
-        apiService.getTransactionDetails(request).enqueue(object : Callback<TransactionDetailsResponse> {
-            @OptIn(UnstableApi::class)
-            override fun onResponse(call: Call<TransactionDetailsResponse>, response: Response<TransactionDetailsResponse>) {
-                if (response.isSuccessful && response.body() != null) {
-                    val detailsResponse = response.body()!!
-                    if (detailsResponse.success) {
-                        // Add details if not already present
-                        if (!selectedTransactionDetails.any { it.transaction_id == transactionId }) {
-                            selectedTransactionDetails.add(detailsResponse.data)
-                        }
-                        updateSummary()
-                        Log.d("CreateChallan", "Transaction Details loaded for: $transactionId")
-                    } else {
-                        Log.e("CreateChallan", "Failed to fetch transaction details: ${detailsResponse.message}")
-                    }
-                } else {
-                    Log.e("CreateChallan", "Server error while fetching transaction details")
-                }
-            }
-
-            @OptIn(UnstableApi::class)
-            override fun onFailure(call: Call<TransactionDetailsResponse>, t: Throwable) {
-                Log.e("CreateChallan", "Network error: ${t.message}")
-            }
-        })
-    }
-
-    // ✅ Update Summary
-    private fun updateSummary() {
-        if (selectedTransactionDetails.isNotEmpty()) {
-            var totalGas = 0.0
-            var totalAmount = 0.0
-
-            selectedTransactionDetails.forEach { details ->
-                val gas = details.gas_transferred.toDoubleOrNull() ?: 0.0
-                val rate = details.rate.toDoubleOrNull() ?: 93.5
-                totalGas += gas
-                totalAmount += (rate * gas)
-            }
-
-            val totalTax = totalAmount * 0.18
-            val grandTotal = totalAmount + totalTax
-
-            val summaryText = buildString {
-                append("Transactions: ${selectedTransactions.size}\n")
-                append("Total Gas: ${String.format("%.2f", totalGas)} kg\n")
-                append("Amount: ₹${String.format("%.2f", totalAmount)}\n")
-                append("Tax (18%): ₹${String.format("%.2f", totalTax)}\n")
-                append("Grand Total: ₹${String.format("%.2f", grandTotal)}")
-            }
-
-            tvSummary.text = summaryText
-        }
-    }
-
-    private fun setupSpinnerListeners() {
-        // LCV Selection
-        spinnerLCV.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (position > 0) {
-                    val selectedLcvNum = lcvItems[position].hiddenId
-                    selectedLcvData = allLcvData.find { it.Lcv_Num == selectedLcvNum }
-                    updateSummary()
-                }
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        btnView.setOnClickListener {
+            saveChallan()
         }
 
-        // DBS Station Selection
         spinnerDBS.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (position > 0) {
-                    val selectedStationId = dbsItems[position].hiddenId
-                    selectedStationData = allStationData.find { it.Station_Id == selectedStationId }
-                    updateSummary()
+                    val selectedStation = stationList[position - 1]
+                    loadTransactionsForStation(selectedStation.stationId)
+                } else {
+                    transactionList.clear()
+                    updateTransactionCheckboxes()
                 }
             }
+
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
     }
 
-    private fun loadAndStoreAllData() {
-        loadAndStoreLcvData()
-        loadAndStoreTransactionData()
-        loadAndStoreStationData()
-    }
+    private fun loadData() {
+        lifecycleScope.launch {
+            try {
+                showLoading(true)
 
-    // Replace the three load functions with these null-safe versions:
+                val lcvDeferred = async(Dispatchers.IO) { fetchLCVData() }
+                val stationDeferred = async(Dispatchers.IO) { fetchStationData() }
 
-    // Load LCV data and store temporarily
-    private fun loadAndStoreLcvData() {
-        apiService.getLcvData().enqueue(object : Callback<LcvResponse> {
-            override fun onResponse(call: Call<LcvResponse>, response: Response<LcvResponse>) {
-                if (response.isSuccessful && response.body() != null) {
-                    val lcvResponse = response.body()!!
+                lcvDeferred.await()
+                stationDeferred.await()
 
-                    // ✅ NULL SAFETY: Check if data is null
-                    if (lcvResponse.data == null) {
-                        showError("LCV data is empty")
-                        allLcvData = emptyList()
-                        lcvItems.clear()
-                        lcvItems.add(SpinnerItem("Select LCV", ""))
-                        updateLcvSpinner()
-                        return
-                    }
+                setupLCVSpinner()
+                setupStationSpinner()
 
-                    // Store complete data temporarily
-                    allLcvData = lcvResponse.data
-
-                    // Populate spinner
-                    lcvItems.clear()
-                    lcvItems.add(SpinnerItem("Select LCV", ""))
-
-                    allLcvData.forEach { lcv ->
-                        lcvItems.add(SpinnerItem("${lcv.Lcv_Num} (${lcv.Cascade_Capacity}L)", lcv.Lcv_Num))
-                    }
-
-                    updateLcvSpinner()
-                } else {
-                    showError("Failed to load LCV data")
-                }
+                showLoading(false)
+            } catch (e: Exception) {
+                showLoading(false)
+                showToast("Error loading data: ${e.message}")
+                e.printStackTrace()
             }
-            override fun onFailure(call: Call<LcvResponse>, t: Throwable) {
-                showError("LCV API Error: ${t.message}")
-            }
-        })
-    }
-
-    // ✅ Load Transaction data and create CheckBoxes
-    private fun loadAndStoreTransactionData() {
-        apiService.getPendingTransactions().enqueue(object : Callback<TransactionResponse> {
-            override fun onResponse(call: Call<TransactionResponse>, response: Response<TransactionResponse>) {
-                if (response.isSuccessful && response.body() != null) {
-                    val transactionResponse = response.body()!!
-
-                    // ✅ NULL SAFETY: Check if data is null
-                    if (transactionResponse.data == null) {
-                        showError("No pending transactions found")
-                        allTransactionData = emptyList()
-                        createTransactionCheckBoxes()
-                        return
-                    }
-
-                    // Store complete data temporarily
-                    allTransactionData = transactionResponse.data
-
-                    // ✅ Create CheckBoxes after data loaded
-                    createTransactionCheckBoxes()
-                } else {
-                    showError("Failed to load transaction data")
-                }
-            }
-            override fun onFailure(call: Call<TransactionResponse>, t: Throwable) {
-                showError("Transaction API Error: ${t.message}")
-            }
-        })
-    }
-
-    // Load Station data and store temporarily
-    private fun loadAndStoreStationData() {
-        apiService.getStationData().enqueue(object : Callback<StationResponse> {
-            override fun onResponse(call: Call<StationResponse>, response: Response<StationResponse>) {
-                if (response.isSuccessful && response.body() != null) {
-                    val stationResponse = response.body()!!
-
-                    // ✅ NULL SAFETY: Check if data is null
-                    if (stationResponse.data == null) {
-                        showError("Station data is empty")
-                        allStationData = emptyList()
-                        dbsItems.clear()
-                        dbsItems.add(SpinnerItem("Select DBS Station", ""))
-                        updateDBSSpinner()
-                        return
-                    }
-
-                    // Store complete data temporarily
-                    allStationData = stationResponse.data
-
-                    // Find and store MGS station (riico)
-                    mgsStationData = allStationData.find {
-                        it.Station_Id == "riico" && it.Station_type == "Mother Gas Station"
-                    }
-
-                    // Filter and populate DBS stations
-                    filterAndUpdateDBSStations("riico")
-
-                    if (mgsStationData != null) {
-                        Toast.makeText(requireContext(), "MGS Station Found: ${mgsStationData!!.Station_Name}", Toast.LENGTH_SHORT).show()
-                    } else {
-                        showError("MGS Station (riico) not found")
-                    }
-                } else {
-                    showError("Failed to load station data")
-                }
-            }
-            override fun onFailure(call: Call<StationResponse>, t: Throwable) {
-                showError("Station API Error: ${t.message}")
-            }
-        })
-    }
-
-    // ✅ Updated - Remove rate from DBS station display
-    private fun filterAndUpdateDBSStations(mgsId: String) {
-        dbsItems.clear()
-        dbsItems.add(SpinnerItem("Select DBS Station", ""))
-
-        val filteredStations = allStationData.filter { station ->
-            station.mgsId == mgsId && station.Station_type == "Daughter Booster Station"
         }
-
-        filteredStations.forEach { station ->
-            // ✅ Removed rate display
-            dbsItems.add(SpinnerItem(station.Station_Name, station.Station_Id))
-        }
-
-        updateDBSSpinner()
-
-        Toast.makeText(requireContext(), "Found ${filteredStations.size} DBS stations for $mgsId", Toast.LENGTH_SHORT).show()
     }
 
-    // Update spinners
-    private fun updateLcvSpinner() {
-        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, lcvItems)
+    private suspend fun fetchLCVData() {
+        try {
+            val response = makeGetRequest(LCV_API_URL)
+            val jsonObject = JSONObject(response)
+            val dataArray = jsonObject.getJSONArray("data")
+
+            lcvList.clear()
+            for (i in 0 until dataArray.length()) {
+                val item = dataArray.getJSONObject(i)
+                lcvList.add(
+                    LCVData(
+                        lcvNum = item.getString("Lcv_Num"),
+                        registeredTo = item.getString("Lcv_Registered_To"),
+                        capacity = item.getString("Cascade_Capacity")
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            throw Exception("Failed to fetch LCV data")
+        }
+    }
+
+    private suspend fun fetchStationData() {
+        try {
+            val response = makeGetRequest(STATION_API_URL)
+            val jsonObject = JSONObject(response)
+            val dataArray = jsonObject.getJSONArray("data")
+
+            stationList.clear()
+            allStationList.clear()
+
+            for (i in 0 until dataArray.length()) {
+                val item = dataArray.getJSONObject(i)
+                val stationData = StationData(
+                    stationId = item.getString("Station_Id"),
+                    stationName = item.getString("Station_Name"),
+                    stationType = item.getString("Station_type"),
+                    stationAddress = item.optString("Station_Address", ""),
+                    inChargeName = item.optString("Station_In_Charge_Name", ""),
+                    inChargeContact = item.optString("Station_In_Charge_Contact_Number", ""),
+                    mgsId = item.optString("mgsId", ""),
+                    geographicalArea = item.optString("Geographical_Area", "")
+                )
+
+                // Add all stations to allStationList
+                allStationList.add(stationData)
+
+                // Only add DBS to the spinner list
+                if (item.getString("Station_type") == "Daughter Booster Station") {
+                    stationList.add(stationData)
+                }
+            }
+
+            android.util.Log.d("CreateChallan", "Total stations loaded: ${allStationList.size}, DBS stations: ${stationList.size}")
+        } catch (e: Exception) {
+            e.printStackTrace()
+            throw Exception("Failed to fetch station data")
+        }
+    }
+
+    private fun loadTransactionsForStation(stationId: String) {
+        lifecycleScope.launch {
+            try {
+                showLoading(true)
+
+                withContext(Dispatchers.IO) {
+                    fetchTransactionData(stationId)
+                }
+
+                updateTransactionCheckboxes()
+                showLoading(false)
+            } catch (e: Exception) {
+                showLoading(false)
+                showToast("Error loading transactions: ${e.message}")
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private suspend fun fetchTransactionData(stationId: String) {
+        try {
+            val response = makeGetRequest(TRANSACTION_API_URL)
+            android.util.Log.d("CreateChallan", "API Response: $response")
+            val jsonObject = JSONObject(response)
+            val dataArray = jsonObject.getJSONArray("data")
+
+            transactionList.clear()
+            android.util.Log.d("CreateChallan", "Selected Station ID: $stationId")
+
+            for (i in 0 until dataArray.length()) {
+                val item = dataArray.getJSONObject(i)
+                transactionList.add(
+                    TransactionData(
+                        transactionId = item.getString("transaction_id"),
+                        stationId = item.getString("station_id"),
+                        dateTime = item.getString("date_time"),
+                        gasTransferred = item.getString("gas_transferred")
+                    )
+                )
+            }
+
+            android.util.Log.d("CreateChallan", "Total transactions loaded: ${transactionList.size}")
+        } catch (e: Exception) {
+            e.printStackTrace()
+            android.util.Log.e("CreateChallan", "Error: ${e.message}")
+            throw Exception("Failed to fetch transaction data")
+        }
+    }
+
+    private suspend fun fetchTransactionDetails(transactionId: String): TransactionDetails? {
+        return try {
+            android.util.Log.d("CreateChallan", "Fetching transaction details for: $transactionId")
+
+            // Add transaction_id to URL as query parameter AND in form-data
+            val urlWithParams = "$TRANSACTION_DETAILS_API_URL&transaction_id=$transactionId"
+            android.util.Log.d("CreateChallan", "Request URL: $urlWithParams")
+
+            // POST request with form-data (matching Postman exactly)
+            val response = makePostRequestFormData(urlWithParams, transactionId)
+
+            android.util.Log.d("CreateChallan", "Transaction Details Response: $response")
+
+            val jsonObject = JSONObject(response)
+            if (jsonObject.optBoolean("success", false)) {
+                val data = jsonObject.getJSONObject("data")
+                val details = TransactionDetails(
+                    startReading = data.optString("start_reading", "0.00"),
+                    closeReading = data.optString("close_reading", "0.00")
+                )
+                android.util.Log.d("CreateChallan", "MFM Before: ${details.startReading}, MFM After: ${details.closeReading}")
+                details
+            } else {
+                android.util.Log.e("CreateChallan", "API returned success=false: ${jsonObject.optString("message")}")
+                null
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("CreateChallan", "Error fetching transaction details: ${e.message}")
+            e.printStackTrace()
+            null
+        }
+    }
+
+    private fun setupLCVSpinner() {
+        val lcvNames = mutableListOf("-- Select LCV --")
+        lcvNames.addAll(lcvList.map { "${it.lcvNum} (${it.registeredTo})" })
+
+        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, lcvNames)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         spinnerLCV.adapter = adapter
     }
 
-    private fun updateDBSSpinner() {
-        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, dbsItems)
+    private fun setupStationSpinner() {
+        val stationNames = mutableListOf("-- Select DBS Station --")
+        stationNames.addAll(stationList.map { it.stationName })
+
+        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_item, stationNames)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         spinnerDBS.adapter = adapter
     }
 
-    // ✅ Validate Multiple Selections
-    @OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun validateSelections(): Boolean {
-        Log.d("CreateChallan", "Validating selections...")
+    private fun updateTransactionCheckboxes() {
+        layoutTransactionCheckBoxes.removeAllViews()
+        selectedTransactions.clear()
 
-        if (selectedLcvData == null) {
-            showError("Please select an LCV")
-            return false
-        }
-        if (selectedTransactions.isEmpty()) {
-            showError("Please select at least one transaction")
-            return false
-        }
-        if (selectedStationData == null) {
-            showError("Please select a DBS station")
-            return false
-        }
-        if (mgsStationData == null) {
-            showError("MGS station (riico) not found in stored data")
-            return false
-        }
-        if (selectedTransactionDetails.size != selectedTransactions.size) {
-            showError("Transaction details still loading. Please wait.")
-            return false
+        if (transactionList.isEmpty()) {
+            val noDataText = TextView(requireContext())
+            noDataText.text = "No pending transactions available"
+            noDataText.textSize = 14f
+            noDataText.setTextColor(resources.getColor(android.R.color.darker_gray))
+            noDataText.setPadding(16, 16, 16, 16)
+            layoutTransactionCheckBoxes.addView(noDataText)
+            updateSelectedCount()
+            return
         }
 
-        Log.d("CreateChallan", "All validations passed")
-        return true
+        for (transaction in transactionList) {
+            val checkBox = CheckBox(requireContext())
+            checkBox.text = "${transaction.transactionId}\n${transaction.dateTime} | ${transaction.gasTransferred} kg"
+            checkBox.textSize = 12f
+            checkBox.setPadding(8, 12, 8, 12)
+
+            checkBox.setOnCheckedChangeListener { _, isChecked ->
+                if (isChecked) {
+                    if (!selectedTransactions.contains(transaction)) {
+                        selectedTransactions.add(transaction)
+                    }
+                } else {
+                    selectedTransactions.remove(transaction)
+                }
+                updateSelectedCount()
+                updateSummary()
+            }
+
+            layoutTransactionCheckBoxes.addView(checkBox)
+        }
+
+        updateSelectedCount()
     }
 
-    // ✅ Save Multiple Challans
-    @OptIn(UnstableApi::class)
-    private fun saveMultipleChallans() {
-        var successCount = 0
-        val totalTransactions = selectedTransactions.size
+    private fun selectAllTransactions(select: Boolean) {
+        selectedTransactions.clear()
 
-        selectedTransactions.forEachIndexed { index, transaction ->
-            val details = selectedTransactionDetails.find { it.transaction_id == transaction.transaction_id }
+        for (i in 0 until layoutTransactionCheckBoxes.childCount) {
+            val view = layoutTransactionCheckBoxes.getChildAt(i)
+            if (view is CheckBox) {
+                view.isChecked = select
+                if (select) {
+                    val transaction = transactionList[i]
+                    selectedTransactions.add(transaction)
+                }
+            }
+        }
 
-            if (details != null) {
-                val challanNo = challanNumberGenerator.generateChallanNumber()
-                val challanData = createChallanData(challanNo, transaction, details)
-                val request = SaveChallanRequest(apicall = "save_challan", data = challanData)
+        updateSelectedCount()
+        updateSummary()
+    }
 
-                apiService.saveChallan(request).enqueue(object : Callback<JsonObject> {
-                    override fun onResponse(call: Call<JsonObject>, response: Response<JsonObject>) {
-                        if (response.isSuccessful && response.body() != null) {
-                            val jsonResponse = response.body()!!
-                            val success = jsonResponse.get("success")?.asBoolean ?: false
+    private fun updateSelectedCount() {
+        tvSelectedCount.text = selectedTransactions.size.toString()
+    }
 
-                            if (success) {
-                                successCount++
-                                Log.d("CreateChallan", "Challan $successCount/$totalTransactions saved: $challanNo")
+    private fun updateSummary() {
+        if (selectedTransactions.isEmpty()) {
+            cardSummary.visibility = View.GONE
+            return
+        }
 
-                                if (successCount == totalTransactions) {
-                                    if (isAdded && context != null) {
-                                        Toast.makeText(
-                                            requireContext(),
-                                            "✅ All $totalTransactions challans saved successfully!",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        clearForm()
+        cardSummary.visibility = View.VISIBLE
+        val totalGas = selectedTransactions.sumOf { it.gasTransferred.toDoubleOrNull() ?: 0.0 }
 
-                                        try {
-                                            findNavController().popBackStack()
-                                        } catch (e: Exception) {
-                                            if (isAdded) parentFragmentManager.popBackStack()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+        val summaryText = """
+            Total Transactions: ${selectedTransactions.size}
+            Total Gas: ${String.format("%.2f", totalGas)} kg
+        """.trimIndent()
 
-                    override fun onFailure(call: Call<JsonObject>, t: Throwable) {
-                        showError("Failed to save challan ${index + 1}: ${t.message}")
-                    }
-                })
+        tvSummary.text = summaryText
+    }
+
+    private fun saveChallan() {
+        if (spinnerLCV.selectedItemPosition == 0) {
+            showToast("Please select an LCV")
+            return
+        }
+
+        if (spinnerDBS.selectedItemPosition == 0) {
+            showToast("Please select a DBS Station")
+            return
+        }
+
+        if (selectedTransactions.isEmpty()) {
+            showToast("Please select at least one transaction")
+            return
+        }
+
+        lifecycleScope.launch {
+            try {
+                showLoading(true)
+
+                val selectedLCV = lcvList[spinnerLCV.selectedItemPosition - 1]
+                val selectedStation = stationList[spinnerDBS.selectedItemPosition - 1]
+                val challanNumber = challanGenerator.generateRandomChallanNumber()
+
+                // Get MGS station details - find by mgsId first, then fallback to any MGS
+                val mgsStation = if (selectedStation.mgsId.isNotEmpty() && selectedStation.mgsId != "NA") {
+                    allStationList.find { it.stationId == selectedStation.mgsId }
+                } else {
+                    allStationList.find { it.stationType == "Mother Gas Station" }
+                }
+
+                android.util.Log.d("CreateChallan", "DBS: ${selectedStation.stationName}, MGS: ${mgsStation?.stationName ?: "Not found"}")
+
+                val result = withContext(Dispatchers.IO) {
+                    postChallanData(
+                        challanNumber,
+                        selectedLCV,
+                        selectedStation,
+                        mgsStation,
+                        selectedTransactions
+                    )
+                }
+
+                showLoading(false)
+
+                if (result) {
+                    showToast("Challan saved successfully! Challan No: $challanNumber")
+                    resetForm()
+                } else {
+                    showToast("Failed to save challan")
+                }
+            } catch (e: Exception) {
+                showLoading(false)
+                showToast("Error saving challan: ${e.message}")
+                e.printStackTrace()
             }
         }
     }
 
-    // ✅ Create Challan Data for Individual Transaction
-    private fun createChallanData(challanNo: String, transaction: TransactionData, details: TransactionDetailsData): ChallanData {
-        val currentDateTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+    private suspend fun postChallanData(
+        challanNumber: String,
+        lcv: LCVData,
+        dbsStation: StationData,
+        mgsStation: StationData?,
+        transactions: List<TransactionData>
+    ): Boolean {
+        return try {
+            // First, fetch all transaction details before saving any challan
+            val transactionDetailsMap = mutableMapOf<String, TransactionDetails?>()
 
-        val mfmBefore = details.start_reading.toDoubleOrNull() ?: 0.0
-        val mfmAfter = details.close_reading.toDoubleOrNull() ?: 0.0
-        val gasFilled = details.gas_transferred.toDoubleOrNull() ?: 0.0
-        val apiRate = details.rate.toDoubleOrNull() ?: 0.0
+            for (transaction in transactions) {
+                val details = fetchTransactionDetails(transaction.transactionId)
+                transactionDetailsMap[transaction.transactionId] = details
+                android.util.Log.d("CreateChallan", "Fetched details for ${transaction.transactionId}: ${details != null}")
+            }
 
-        val rate = if (apiRate > 0) apiRate else 93.5
+            // Now save challans with fetched details
+            for (transaction in transactions) {
+                val transactionDetails = transactionDetailsMap[transaction.transactionId]
 
-        val amount = rate * gasFilled
-        val taxAmount = amount * 0.18
-        val totalAmount = amount + taxAmount
+                val gas = transaction.gasTransferred.toDoubleOrNull() ?: 0.0
+                val rate = 93.50
+                val amount = gas * rate
+                val tax = amount * 0.18
+                val totalAmount = amount + tax
 
-        val primaryDBSGas = gasFilled
-        val secondaryDBSGas = 0.0
+                val dataObj = JSONObject().apply {
+                    // Basic Info
+                    put("challan_no", challanNumber)
+                    put("lcv_id", lcv.lcvNum)
+                    put("cascade_capacity", lcv.capacity)
+                    put("station_id", dbsStation.stationId)
+                    put("dbs_station_id_ref", dbsStation.stationId)
+                    put(
+                        "date_reading",
+                        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+                    )
 
-        return ChallanData(
-            challan_no = challanNo,
-            lcv_id = selectedLcvData!!.Lcv_Num,
-            cascade_capacity = selectedLcvData!!.Cascade_Capacity,
-            station_id = mgsStationData!!.Station_Id,
-            dbs_station_id_ref = selectedStationData!!.Station_Id,
-            lcv_capacity = selectedLcvData!!.Cascade_Capacity,
-            date_reading = currentDateTime,
-            before_mfm_reading = String.format("%.2f", mfmBefore),
-            after_mfm_reading = String.format("%.2f", mfmAfter),
-            filled_gas_kg = String.format("%.2f", gasFilled),
-            primary_dbs = String.format("%.2f", primaryDBSGas),
-            secondary_dbs = String.format("%.2f", secondaryDBSGas),
-            rate = String.format("%.2f", rate),
-            amount = String.format("%.2f", amount),
-            tax = String.format("%.2f", taxAmount),
-            total_amount = String.format("%.2f", totalAmount),
-            transaction_id = transaction.transaction_id,
+                    // MFM Readings from transaction details
+                    if (transactionDetails != null) {
+                        val beforeReading = transactionDetails.startReading.toDoubleOrNull()
+                        val afterReading = transactionDetails.closeReading.toDoubleOrNull()
 
-            mgs_station_name = mgsStationData!!.Station_Name,
-            mgs_station_id = mgsStationData!!.Station_Id,
-            mgs_station_type = mgsStationData!!.Station_type,
-            mgs_station_address = mgsStationData!!.Station_Address,
-            dbs_station_name = selectedStationData!!.Station_Name,
-            dbs_station_id = selectedStationData!!.Station_Id,
-            dbs_station_type = selectedStationData!!.Station_type,
-            dbs_station_address = selectedStationData!!.Station_Address
-        )
-    }
+                        if (beforeReading != null && afterReading != null) {
+                            put("before_mfm_reading", beforeReading)
+                            put("after_mfm_reading", afterReading)
+                            android.util.Log.d("CreateChallan", "MFM Readings set - Before: $beforeReading, After: $afterReading")
+                        } else {
+                            put("before_mfm_reading", JSONObject.NULL)
+                            put("after_mfm_reading", JSONObject.NULL)
+                            android.util.Log.w("CreateChallan", "MFM readings could not be parsed as numbers")
+                        }
+                    } else {
+                        put("before_mfm_reading", JSONObject.NULL)
+                        put("after_mfm_reading", JSONObject.NULL)
+                        android.util.Log.w("CreateChallan", "Transaction details not found for ${transaction.transactionId}")
+                    }
 
-    private fun clearForm() {
-        spinnerLCV.setSelection(0)
-        spinnerDBS.setSelection(0)
-        transactionCheckBoxes.forEach { it.isChecked = false }
+                    // Gas Values
+                    put("filled_gas_kg", gas)
+                    put("primary_dbs", gas)
+                    put("secondary_dbs", 0.0)
 
-        selectedLcvData = null
-        selectedStationData = null
-        selectedTransactions.clear()
-        selectedTransactionDetails.clear()
+                    // Billing
+                    put("rate", rate)
+                    put("amount", amount)
+                    put("tax", tax)
+                    put("total_amount", totalAmount)
 
-        updateSelectedTransactions()
-    }
+                    put("transaction_id", transaction.transactionId)
 
-    private fun showError(message: String) {
-        if (isAdded && context != null) {
-            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+                    // MGS Data (complete details)
+                    if (mgsStation != null) {
+                        put("mgs_station_name", mgsStation.stationName)
+                        put("mgs_station_id", mgsStation.stationId)
+                        put("mgs_station_type", mgsStation.stationType)
+                        put("mgs_station_address", mgsStation.stationAddress)
+                    } else {
+                        put("mgs_station_name", "")
+                        put("mgs_station_id", "")
+                        put("mgs_station_type", "Mother Gas Station")
+                        put("mgs_station_address", "")
+                    }
+
+                    // DBS Data (complete details)
+                    put("dbs_station_name", dbsStation.stationName)
+                    put("dbs_station_id", dbsStation.stationId)
+                    put("dbs_station_type", dbsStation.stationType)
+                    put("dbs_station_address", dbsStation.stationAddress)
+                }
+
+                val wrapper = JSONObject().apply {
+                    put("apicall", "save_challan")
+                    put("data", dataObj)
+                }
+
+                val saveUrl = SAVE_CHALLAN_API_URL.replace("//API", "/API")
+                val response = makePostRequest(saveUrl, wrapper.toString())
+
+                android.util.Log.d(
+                    "CreateChallan",
+                    "SAVE response for ${transaction.transactionId}: $response"
+                )
+
+                val responseJson = JSONObject(response)
+                val ok = responseJson.optBoolean("success", false)
+
+                if (!ok) {
+                    android.util.Log.e(
+                        "CreateChallan",
+                        "Save failed for ${transaction.transactionId}: ${responseJson.optString("message")}"
+                    )
+                    return false
+                }
+            }
+
+            true
+
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
         }
     }
+
+    private fun makeGetRequest(urlString: String): String {
+        val url = URL(urlString)
+        val connection = url.openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
+
+        return try {
+            val responseCode = connection.responseCode
+            if (responseCode == HttpURLConnection.HTTP_OK) {
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                throw Exception("HTTP Error: $responseCode")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun makePostRequest(urlString: String, jsonData: String): String {
+        val url = URL(urlString)
+        val connection = url.openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
+        connection.doOutput = true
+
+        return try {
+            connection.outputStream.use { os ->
+                val input = jsonData.toByteArray(Charsets.UTF_8)
+                os.write(input, 0, input.size)
+            }
+
+            val responseCode = connection.responseCode
+            val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+            stream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun makePostRequestFormData(urlString: String, transactionId: String): String {
+        val boundary = "----WebKitFormBoundary" + System.currentTimeMillis()
+        val url = URL(urlString)
+        val connection = url.openConnection() as HttpURLConnection
+
+        connection.requestMethod = "POST"
+        connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        connection.setRequestProperty("Accept", "application/json")
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
+        connection.doOutput = true
+        connection.doInput = true
+
+        return try {
+            connection.outputStream.use { os ->
+                val writer = OutputStreamWriter(os, Charsets.UTF_8).buffered()
+                // field
+                writer.append("--$boundary").append("\r\n")
+                writer.append("Content-Disposition: form-data; name=\"transaction_id\"").append("\r\n")
+                writer.append("\r\n")
+                writer.append(transactionId).append("\r\n")   // <- NO extra quotes
+                // optional: other fields here
+                writer.append("--$boundary--").append("\r\n")
+                writer.flush()
+            }
+
+            val responseCode = connection.responseCode
+            val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+            stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+
+    private fun resetForm() {
+        spinnerLCV.setSelection(0)
+        spinnerDBS.setSelection(0)
+        selectedTransactions.clear()
+        transactionList.clear()
+        layoutTransactionCheckBoxes.removeAllViews()
+        tvSelectedCount.text = "0"
+        cardSummary.visibility = View.GONE
+    }
+
+    private fun showLoading(show: Boolean) {
+        btnView.isEnabled = !show
+        btnView.text = if (show) "LOADING..." else "SAVE CHALLANS"
+    }
+
+    private fun showToast(message: String) {
+        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+    }
+
+    // Data classes
+    data class LCVData(
+        val lcvNum: String,
+        val registeredTo: String,
+        val capacity: String
+    )
+
+    data class StationData(
+        val stationId: String,
+        val stationName: String,
+        val stationType: String,
+        val stationAddress: String = "",
+        val inChargeName: String = "",
+        val inChargeContact: String = "",
+        val mgsId: String = "",
+        val geographicalArea: String = ""
+    )
+
+    data class TransactionData(
+        val transactionId: String,
+        val stationId: String,
+        val dateTime: String,
+        val gasTransferred: String
+    )
+
+    data class TransactionDetails(
+        val startReading: String,
+        val closeReading: String
+    )
 }

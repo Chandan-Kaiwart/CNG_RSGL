@@ -2,27 +2,104 @@
 <navigation xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/nav_graph"
-    app:startDestination="@id/FirstFragment">
+    android:id="@+id/mobile_navigation"
+    app:startDestination="@+id/driverFragment">
 
+    <!-- Driver Fragment - Starting point -->
     <fragment
-        android:id="@+id/FirstFragment"
-        android:name="com.apc.cng_hpcl.home.transaction.subtabs.lcvdbs.FirstFragment"
-        android:label="@string/first_fragment_label"
-        tools:layout="@layout/fragment_first" >
+        android:id="@+id/driverFragment"
+        android:name="com.apc.cng_hpcl.ui.driver.DriverFragment"
+        android:label="Select Vehicle"
+        tools:layout="@layout/activity_driver">
 
         <action
-            android:id="@+id/action_FirstFragment_to_SecondFragment"
-            app:destination="@id/SecondFragment" />
+            android:id="@+id/action_driverFragment_to_readingFragment"
+            app:destination="@id/readingFragment"
+            app:enterAnim="@anim/slide_in_right"
+            app:exitAnim="@anim/slide_out_left"
+            app:popEnterAnim="@anim/slide_in_left"
+            app:popExitAnim="@anim/slide_out_right" />
     </fragment>
+
+    <!-- Next Trans Reading Fragment -->
     <fragment
-        android:id="@+id/SecondFragment"
-        android:name="com.apc.cng_hpcl.home.transaction.subtabs.lcvdbs.SecondFragment"
-        android:label="@string/second_fragment_label"
-        tools:layout="@layout/fragment_second" >
+        android:id="@+id/readingFragment"
+        android:name="com.apc.cng_hpcl.home.newTrans.NextTransReadingFragment"
+        android:label="Reading Entry"
+        tools:layout="@layout/next_trans_reading_frag">
+
+        <argument
+            android:name="username"
+            app:argType="string" />
+        <argument
+            android:name="lcv"
+            app:argType="string" />
+        <argument
+            android:name="transId"
+            app:argType="string" />
+        <argument
+            android:name="mgsId"
+            app:argType="string"
+            app:nullable="true"
+            android:defaultValue="" />
+        <argument
+            android:name="dbsId"
+            app:argType="string"
+            app:nullable="true"
+            android:defaultValue="" />
+        <argument
+            android:name="stage"
+            app:argType="integer"
+            android:defaultValue="0" />
 
         <action
-            android:id="@+id/action_SecondFragment_to_FirstFragment"
-            app:destination="@id/FirstFragment" />
+            android:id="@+id/action_readingFrag_to_photoFrag"
+            app:destination="@id/photoFrag"
+            app:enterAnim="@anim/slide_in_right"
+            app:exitAnim="@anim/slide_out_left"
+            app:popEnterAnim="@anim/slide_in_left"
+            app:popExitAnim="@anim/slide_out_right" />
     </fragment>
+
+    <!-- Photo Fragment -->
+    <fragment
+        android:id="@+id/photoFrag"
+        android:name="com.apc.cng_hpcl.home.newTrans.PhotoFrag"
+        android:label="Capture Photo"
+        tools:layout="@layout/new_trans_photo_frag">
+
+        <argument
+            android:name="username"
+            app:argType="string" />
+        <argument
+            android:name="lcv"
+            app:argType="string" />
+        <argument
+            android:name="transId"
+            app:argType="string" />
+        <argument
+            android:name="mgsId"
+            app:argType="string" />
+        <argument
+            android:name="dbsId"
+            app:argType="string" />
+        <argument
+            android:name="type"
+            app:argType="integer" />
+        <argument
+            android:name="stage"
+            app:argType="integer" />
+        <argument
+            android:name="opId"
+            app:argType="string" />
+
+        <action
+            android:id="@+id/action_photoFrag_to_readingFrag"
+            app:destination="@id/readingFragment"
+            app:enterAnim="@anim/slide_in_left"
+            app:exitAnim="@anim/slide_out_right"
+            app:popUpTo="@id/readingFragment"
+            app:popUpToInclusive="false" />
+    </fragment>
+
 </navigation>

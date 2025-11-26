@@ -15,22 +15,32 @@ class ChallanNumberGenerator(context: Context) {
     companion object {
         private const val KEY_LAST_CHALLAN_NUMBER = "last_challan_number"
         private const val KEY_LAST_CHALLAN_DATE = "last_challan_date"
-        private const val CHALLAN_PREFIX = "CH"
+        private const val CHALLAN_PREFIX = "RSGL/KOTA"
     }
 
     /**
-     * Generates a unique challan number in format: CH-YYYYMMDD-XXXX
-     * Where XXXX is a sequential number that resets daily
+     * Generates a unique challan number in format: RSGL/KOTA/25-26/XXXXXXXX
+     * Where XXXXXXXX is a sequential 8-digit number that resets yearly
      */
     fun generateChallanNumber(): String {
-        val currentDate = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
-        val lastDate = prefs.getString(KEY_LAST_CHALLAN_DATE, "")
+        val calendar = Calendar.getInstance()
+        val currentYear = calendar.get(Calendar.YEAR)
+        val currentMonth = calendar.get(Calendar.MONTH) + 1 // 0-indexed
+
+        // Determine financial year (April to March)
+        val financialYear = if (currentMonth >= 4) {
+            "${currentYear.toString().substring(2)}-${(currentYear + 1).toString().substring(2)}"
+        } else {
+            "${(currentYear - 1).toString().substring(2)}-${currentYear.toString().substring(2)}"
+        }
+
+        val lastFinancialYear = prefs.getString(KEY_LAST_CHALLAN_DATE, "")
 
         // Get the last sequence number
         val lastNumber = prefs.getInt(KEY_LAST_CHALLAN_NUMBER, 0)
 
-        // Reset counter if it's a new day
-        val sequenceNumber = if (currentDate == lastDate) {
+        // Reset counter if it's a new financial year
+        val sequenceNumber = if (financialYear == lastFinancialYear) {
             lastNumber + 1
         } else {
             1
@@ -39,22 +49,33 @@ class ChallanNumberGenerator(context: Context) {
         // Save the new values
         prefs.edit().apply {
             putInt(KEY_LAST_CHALLAN_NUMBER, sequenceNumber)
-            putString(KEY_LAST_CHALLAN_DATE, currentDate)
+            putString(KEY_LAST_CHALLAN_DATE, financialYear)
             apply()
         }
 
-        // Format: CH-20240105-0001
-        return String.format("%s-%s-%04d", CHALLAN_PREFIX, currentDate, sequenceNumber)
+        // Format: RSGL/KOTA/25-26/00000001
+        return String.format("%s/%s/%08d", CHALLAN_PREFIX, financialYear, sequenceNumber)
     }
 
     /**
-     * Alternative format: Timestamp-based unique challan number
-     * Format: CH-YYYYMMDDHHMMSS-XXX
+     * Alternative: Generate with random 8-digit number (like shown in your screenshot)
+     * Format: RSGL/KOTA/25-26/XXXXXXXX
      */
-    fun generateTimestampBasedChallanNumber(): String {
-        val timestamp = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault()).format(Date())
-        val random = (100..999).random()
-        return "$CHALLAN_PREFIX-$timestamp-$random"
+    fun generateRandomChallanNumber(): String {
+        val calendar = Calendar.getInstance()
+        val currentYear = calendar.get(Calendar.YEAR)
+        val currentMonth = calendar.get(Calendar.MONTH) + 1
+
+        val financialYear = if (currentMonth >= 4) {
+            "${currentYear.toString().substring(2)}-${(currentYear + 1).toString().substring(2)}"
+        } else {
+            "${(currentYear - 1).toString().substring(2)}-${currentYear.toString().substring(2)}"
+        }
+
+        // Generate random 8-digit number
+        val randomNumber = (10000000..99999999).random()
+
+        return String.format("%s/%s/%08d", CHALLAN_PREFIX, financialYear, randomNumber)
     }
 
     /**
@@ -68,12 +89,11 @@ class ChallanNumberGenerator(context: Context) {
      * Get the last generated challan number
      */
     fun getLastChallanNumber(): String? {
-        val lastDate = prefs.getString(KEY_LAST_CHALLAN_DATE, "") ?: return null
+        val lastFinancialYear = prefs.getString(KEY_LAST_CHALLAN_DATE, "") ?: return null
         val lastNumber = prefs.getInt(KEY_LAST_CHALLAN_NUMBER, 0)
 
-        if (lastDate.isEmpty() || lastNumber == 0) return null
+        if (lastFinancialYear.isEmpty() || lastNumber == 0) return null
 
-        return String.format("%s-%s-%04d", CHALLAN_PREFIX, lastDate, lastNumber)
+        return String.format("%s/%s/%08d", CHALLAN_PREFIX, lastFinancialYear, lastNumber)
     }
 }
-

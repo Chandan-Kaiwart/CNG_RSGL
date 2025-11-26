@@ -1,6 +1,7 @@
 package com.apc.cng_hpcl.ImageUpload;
 
 import android.graphics.Bitmap;
+import android.util.Log;
 
 import com.android.volley.AuthFailureError;
 import com.android.volley.NetworkResponse;
@@ -19,6 +20,7 @@ import java.util.Map;
 
 /**
  * Created by Belal on 10/24/2017.
+ * Modified to fix image quality issues
  */
 
 public class VolleyMultipartRequest extends Request<NetworkResponse> {
@@ -157,6 +159,7 @@ public class VolleyMultipartRequest extends Request<NetworkResponse> {
 
     /**
      * Write data file into header and data output stream.
+     * FIXED: Now supports both Bitmap and byte[] data with better quality
      *
      * @param dataOutputStream data output stream handle data parsing
      * @param dataFile         data byte as DataPart from collection
@@ -170,10 +173,26 @@ public class VolleyMultipartRequest extends Request<NetworkResponse> {
         if (dataFile.getType() != null && !dataFile.getType().trim().isEmpty()) {
             dataOutputStream.writeBytes("Content-Type: " + dataFile.getType() + lineEnd);
         }
-        ByteArrayOutputStream stream = new ByteArrayOutputStream();
-        dataFile.getContent().compress(Bitmap.CompressFormat.JPEG, 30, stream);
-        byte[] byteArray = stream.toByteArray();
         dataOutputStream.writeBytes(lineEnd);
+
+        byte[] byteArray;
+
+        // FIXED: Check if we have pre-compressed bytes or need to compress bitmap
+        if (dataFile.getData() != null) {
+            // Use pre-compressed byte array (BETTER QUALITY)
+            byteArray = dataFile.getData();
+            Log.d("VolleyMultipart", "Using pre-compressed bytes: " + byteArray.length + " bytes");
+        } else if (dataFile.getContent() != null) {
+            // Compress bitmap with HIGHER QUALITY (92% instead of 30%)
+            ByteArrayOutputStream stream = new ByteArrayOutputStream();
+            dataFile.getContent().compress(Bitmap.CompressFormat.JPEG, 92, stream);
+            byteArray = stream.toByteArray();
+            Log.d("VolleyMultipart", "Compressed bitmap to: " + byteArray.length + " bytes");
+        } else {
+            throw new IOException("DataPart has no data!");
+        }
+
+        // Write the image data
         ByteArrayInputStream fileInputStream = new ByteArrayInputStream(byteArray);
         int bytesAvailable = fileInputStream.available();
 
@@ -193,21 +212,38 @@ public class VolleyMultipartRequest extends Request<NetworkResponse> {
         dataOutputStream.writeBytes(lineEnd);
     }
 
+    /**
+     * DataPart class - UPDATED to support both Bitmap and byte[] data
+     */
     public class DataPart {
         private String fileName;
         private String type;
-        private boolean isImg=false;
-        private Bitmap content;
-
+        private Bitmap content;  // For backward compatibility
+        private byte[] data;     // NEW: For pre-compressed data
 
         public DataPart() {
         }
 
-        public DataPart(String file_name,String type1,Bitmap data) {
-            fileName=file_name;
-            content = data;
-            type=type1;
-            isImg=true;
+        /**
+         * Constructor for Bitmap (backward compatibility)
+         * Now uses 92% quality instead of 30%
+         */
+        public DataPart(String file_name, String type1, Bitmap bitmap) {
+            fileName = file_name;
+            content = bitmap;
+            type = type1;
+            data = null; // Will be compressed in buildDataPart
+        }
+
+        /**
+         * NEW: Constructor for pre-compressed byte array (RECOMMENDED)
+         * This gives you full control over compression quality
+         */
+        public DataPart(String file_name, byte[] imageData, String type1) {
+            fileName = file_name;
+            data = imageData;
+            type = type1;
+            content = null;
         }
 
         String getFileName() {
@@ -218,9 +254,12 @@ public class VolleyMultipartRequest extends Request<NetworkResponse> {
             return content;
         }
 
+        byte[] getData() {
+            return data;
+        }
+
         String getType() {
             return type;
         }
-
     }
 }

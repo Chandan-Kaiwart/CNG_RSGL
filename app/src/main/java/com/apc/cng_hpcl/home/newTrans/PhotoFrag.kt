@@ -514,26 +514,26 @@ class PhotoFrag : Fragment() {
 
             }*/
             // val path = Uri.parse("android.resource://com.clk2pay.elec/raw/focus")
-        if (!args.gaugeMake.isNullOrEmpty()) {
-            if (type == 3) {
-                for (i in 0 until tempSpin.adapter.count) {
-                    if (tempSpin.adapter.getItem(i).toString()
-                            .equals(args.gaugeMake, ignoreCase = true)
-                    ) {
-                        tempSpin.setSelection(i)
-                    }
-                }
-            } else {
-                for (i in 0 until presSpin.adapter.count) {
-                    if (presSpin.adapter.getItem(i).toString()
-                            .equals(args.gaugeMake, ignoreCase = true)
-                    ) {
-                        presSpin.setSelection(i)
-                    }
-                }
-
-            }
-        }
+//        if (!args.gaugeMake.isNullOrEmpty()) {
+//            if (type == 3) {
+//                for (i in 0 until tempSpin.adapter.count) {
+//                    if (tempSpin.adapter.getItem(i).toString()
+//                            .equals(args.gaugeMake, ignoreCase = true)
+//                    ) {
+//                        tempSpin.setSelection(i)
+//                    }
+//                }
+//            } else {
+//                for (i in 0 until presSpin.adapter.count) {
+//                    if (presSpin.adapter.getItem(i).toString()
+//                            .equals(args.gaugeMake, ignoreCase = true)
+//                    ) {
+//                        presSpin.setSelection(i)
+//                    }
+//                }
+//
+//            }
+//        }
 
     }
 
@@ -556,8 +556,9 @@ class PhotoFrag : Fragment() {
             // Continue only if the File was successfully created
             if (photoFile != null) {
                 photoURI = FileProvider.getUriForFile(
-                    mContext, "com.apc.atgltest.provider", photoFile
+                    mContext, mContext.packageName + ".provider", photoFile
                 )
+
                 Log.d("PHOTOURI>>>", photoURI.toString())
                 intent.putExtra(MediaStore.EXTRA_OUTPUT, photoURI)
             }
@@ -602,7 +603,7 @@ class PhotoFrag : Fragment() {
                             val reading = json.getString("meter_reading")
                             val isReadingValid = reading.isDigitsOnly()
                             action.stage=args.stage
-                            action.type=args.type
+                            
                         /*    if (!isReadingValid) {
                                 Toast.makeText(mContext,"Invalid gauge image !",Toast.LENGTH_LONG).show()
                                 navController.navigate(action)
@@ -613,7 +614,7 @@ class PhotoFrag : Fragment() {
                                     Toast.makeText(mContext,"Empty image url!",Toast.LENGTH_LONG).show()
 
                                 }
-                                action.type=type
+                                
 
                                 when (type) {
                                     2 ->
@@ -685,7 +686,7 @@ class PhotoFrag : Fragment() {
                         ).show()
 
                     action.stage=args.stage
-                    action.type=args.type
+                    
 
                     navController.navigate(action)
                //     Log.d("RESP>>>err", error.toString())
@@ -1118,7 +1119,7 @@ class PhotoFrag : Fragment() {
         cameraProvider.unbindAll()
         val action=PhotoFragDirections.actionPhotoFragToReadingFrag(username,lcv,transId,mgs,dbs)
         action.stage=args.stage
-        action.type=args.type
+        
         val volleyMultipartRequest: VolleyMultipartRequest =
             object : VolleyMultipartRequest(
                 Request.Method.POST,
@@ -1130,7 +1131,6 @@ class PhotoFrag : Fragment() {
                     Log.d("MissionSlip>>>", res)
                     try {
                         val json=JSONObject(res)
-                        action.type=type
 
                         when (type) {
                             2 ->

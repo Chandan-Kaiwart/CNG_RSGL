@@ -31,6 +31,8 @@ import java.text.SimpleDateFormat
 import java.util.*
 import java.util.zip.GZIPInputStream
 import java.io.ByteArrayInputStream
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 class DispenserSaleFragment : Fragment() {
 
@@ -58,6 +60,10 @@ class DispenserSaleFragment : Fragment() {
     private val companyId = "rsgl"
     private val gaId = "Kota"
 
+    private var isLoadingData = false
+
+    private val MAX_DATE_RANGE_DAYS = 7   // set 3 or 5 or 7 as required
+
     // All available stations
     private val stationList = arrayOf(
         "riico"
@@ -68,10 +74,9 @@ class DispenserSaleFragment : Fragment() {
         "Dispenser1", "Dispenser2", "Dispenser3", "Dispenser4"
     )
 
-    // Data storage for charts
-    private val salesData = mutableListOf<SalesDataPoint>()
-    private val shiftData = mutableMapOf<String, Double>()
-    private val dispenserData = mutableMapOf<String, Double>()
+    private val salesData = Collections.synchronizedList(mutableListOf<SalesDataPoint>())
+    private val shiftData = ConcurrentHashMap<String, Double>()
+    private val dispenserData = ConcurrentHashMap<String, Double>()
 
     // Map slot number to shift based on hourly slots
 // Slots are hourly starting from 06:00 (slot1)
@@ -166,6 +171,48 @@ class DispenserSaleFragment : Fragment() {
         }
     }
 
+
+    // Helper: calculate days between two yyyy-MM-dd strings (inclusive)
+    private fun daysBetween(startDate: String, endDate: String): Int {
+        return try {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val start = sdf.parse(startDate) ?: return 0
+            val end = sdf.parse(endDate) ?: return 0
+            val diff = (end.time - start.time) / (24 * 60 * 60 * 1000)
+            // inclusive count
+            (diff + 1).toInt().coerceAtLeast(0)
+        } catch (e: Exception) {
+            Log.e("DispenserSalesGraph", "daysBetween parse error: ${e.message}")
+            0
+        }
+    }
+
+    // Updated generateDateRange: returns up to 'limit' days only
+    private fun generateDateRange(startDate: String, endDate: String, limit: Int = MAX_DATE_RANGE_DAYS): List<String> {
+        val dateList = mutableListOf<String>()
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        try {
+            val start = sdf.parse(startDate)
+            val end = sdf.parse(endDate)
+            if (start != null && end != null) {
+                val calendar = Calendar.getInstance()
+                calendar.time = start
+                var added = 0
+                while (!calendar.time.after(end) && added < limit) {
+                    dateList.add(sdf.format(calendar.time))
+                    calendar.add(Calendar.DAY_OF_MONTH, 1)
+                    added++
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("DispenserSalesGraph", "Error generating date range: ${e.message}")
+            dateList.add(startDate)
+        }
+        Log.d("DispenserSalesGraph", "Generated date range (capped to $limit): $dateList")
+        return dateList
+    }
+
+
     private fun initializeViews(view: View) {
         etFromDate = view.findViewById(R.id.etFromDate)
         etToDate = view.findViewById(R.id.etToDate)
@@ -217,18 +264,41 @@ class DispenserSaleFragment : Fragment() {
     }
 
     private fun showDatePicker(editText: EditText, onDateSelected: (() -> Unit)? = null) {
+        if (!isAdded || context == null) {
+            Log.w("DispenserSalesGraph", "Fragment not attached, not showing DatePicker")
+            return
+        }
+
         val c = Calendar.getInstance()
         val year = c.get(Calendar.YEAR)
         val month = c.get(Calendar.MONTH)
         val day = c.get(Calendar.DAY_OF_MONTH)
 
-        DatePickerDialog(requireContext(), { _, y, m, d ->
-            val mm = String.format("%02d", m + 1)
-            val dd = String.format("%02d", d)
-            editText.setText("$dd-$mm-$y")
-            onDateSelected?.invoke()
-        }, year, month, day).show()
+        // use activity as context if available
+        val ctx = activity ?: return
+
+        try {
+            DatePickerDialog(ctx, { _, y, m, d ->
+                val mm = String.format("%02d", m + 1)
+                val dd = String.format("%02d", d)
+                editText.setText("$dd-$mm-$y")
+
+                // guard before invoking heavy UI work
+                if (isAdded) {
+                    try {
+                        onDateSelected?.invoke()
+                    } catch (e: Exception) {
+                        Log.e("DispenserSalesGraph", "Error in onDateSelected: ${e.message}", e)
+                    }
+                } else {
+                    Log.w("DispenserSalesGraph", "Fragment detached before date callback")
+                }
+            }, year, month, day).show()
+        } catch (e: Exception) {
+            Log.e("DispenserSalesGraph", "Error showing DatePicker: ${e.message}", e)
+        }
     }
+
 
     @RequiresApi(Build.VERSION_CODES.N)
     private fun loadDataForAllStations() {
@@ -240,6 +310,13 @@ class DispenserSaleFragment : Fragment() {
             return
         }
 
+        // Prevent multiple simultaneous loads
+        if (isLoadingData) {
+            Log.w("DispenserSalesGraph", "Already loading data, ignoring new request")
+            return
+        }
+
+        isLoadingData = true
         showLoading(true)
         clearData()
 
@@ -249,37 +326,45 @@ class DispenserSaleFragment : Fragment() {
         for (station in stationList) {
             if (startDate == endDate) {
                 fetchSalesResult(gaId, startDate, endDate, companyId, station) { summaryJson ->
-                    completedStations++
+                    synchronized(this) {
+                        completedStations++
 
-                    if (!summaryJson.optBoolean("error", true) &&
-                        summaryJson.optBoolean("data_available", false)) {
-                        val data = summaryJson.optJSONObject("data")
-                        if (data != null) {
-                            processJsonData(data, startDate, station)
+                        if (!summaryJson.optBoolean("error", true) &&
+                            summaryJson.optBoolean("data_available", false)) {
+                            val data = summaryJson.optJSONObject("data")
+                            if (data != null) {
+                                processJsonData(data, startDate, station)
+                            }
                         }
-                    }
 
-                    if (completedStations == totalStations) {
-                        activity?.runOnUiThread {
-                            showLoading(false)
-                            if (salesData.isNotEmpty() || shiftData.isNotEmpty() || dispenserData.isNotEmpty()) {
-                                updateChartsWithFilter()
-                            } else {
-                                showError("No data found for any station")
+                        if (completedStations == totalStations) {
+                            isLoadingData = false
+                            activity?.runOnUiThread {
+                                if (!isAdded) return@runOnUiThread
+                                showLoading(false)
+                                if (salesData.isNotEmpty() || shiftData.isNotEmpty() || dispenserData.isNotEmpty()) {
+                                    updateChartsWithFilter()
+                                } else {
+                                    showError("No data found for any station")
+                                }
                             }
                         }
                     }
                 }
             } else {
                 fetchDateRangeDataForStation(gaId, startDate, endDate, companyId, station) {
-                    completedStations++
-                    if (completedStations == totalStations) {
-                        activity?.runOnUiThread {
-                            showLoading(false)
-                            if (salesData.isNotEmpty() || shiftData.isNotEmpty() || dispenserData.isNotEmpty()) {
-                                updateChartsWithFilter()
-                            } else {
-                                showError("No data found for any station")
+                    synchronized(this) {
+                        completedStations++
+                        if (completedStations == totalStations) {
+                            isLoadingData = false
+                            activity?.runOnUiThread {
+                                if (!isAdded) return@runOnUiThread
+                                showLoading(false)
+                                if (salesData.isNotEmpty() || shiftData.isNotEmpty() || dispenserData.isNotEmpty()) {
+                                    updateChartsWithFilter()
+                                } else {
+                                    showError("No data found for any station")
+                                }
                             }
                         }
                     }
@@ -612,22 +697,27 @@ class DispenserSaleFragment : Fragment() {
     }
 
     private fun clearData() {
-        salesData.clear()
-        shiftData.clear()
-        dispenserData.clear()
+        synchronized(this) {
+            salesData.clear()
+            shiftData.clear()
+            dispenserData.clear()
+        }
 
-        // Clear existing chart data
-        salesLineChart.clear()
-        shiftBarChart.clear()
-        dispenserPieChart.clear()
-        dailySalesBarChart.clear()
+        activity?.runOnUiThread {
+            if (!isAdded) return@runOnUiThread
 
-        // Reset statistics
-        tvTotalSales.text = "0"
-        tvAvgDaily.text = "0"
-        tvBestShift.text = "-"
+            // Clear existing chart data
+            salesLineChart.clear()
+            shiftBarChart.clear()
+            dispenserPieChart.clear()
+            dailySalesBarChart.clear()
+
+            // Reset statistics
+            tvTotalSales.text = "0"
+            tvAvgDaily.text = "0"
+            tvBestShift.text = "-"
+        }
     }
-
     private fun fetchSalesResult(
         gaId: String,
         startDate: String,
@@ -667,10 +757,15 @@ class DispenserSaleFragment : Fragment() {
             override fun onFailure(call: Call, e: IOException) {
                 Log.e("DispenserSalesGraph", "API call failed: ${e.message}")
                 activity?.runOnUiThread {
+                    if (!isAdded) {
+                        Log.w("DispenserSalesGraph", "Fragment not attached in onFailure, skipping UI updates")
+                        return@runOnUiThread
+                    }
                     showError("Network error: ${e.message}")
                 }
                 onResult(JSONObject())
             }
+
 
             override fun onResponse(call: Call, response: Response) {
                 try {
@@ -683,16 +778,16 @@ class DispenserSaleFragment : Fragment() {
                             onResult(json)
                         } catch (e: Exception) {
                             Log.e("DispenserSalesGraph", "Error parsing JSON: ${e.message}")
-                            Log.e("DispenserSalesGraph", "Raw response: $responseString")
                             activity?.runOnUiThread {
-                                showError("Error parsing response: ${e.message}")
+                                if (isAdded) showError("Error parsing response: ${e.message}")
+                                else Log.w("DispenserSalesGraph", "Fragment not attached during parse error handling")
                             }
                             onResult(JSONObject())
                         }
                     } else {
-                        Log.e("DispenserSalesGraph", "API error: ${response.code} - ${response.message}")
                         activity?.runOnUiThread {
-                            showError("API error: ${response.code} - ${response.message}")
+                            if (isAdded) showError("API error: ${response.code} - ${response.message}")
+                            else Log.w("DispenserSalesGraph", "Fragment not attached during API error handling")
                         }
                         onResult(JSONObject())
                     }
@@ -748,7 +843,6 @@ class DispenserSaleFragment : Fragment() {
         }
     }
 
-    // Add this new function to process the API response structure
     @RequiresApi(Build.VERSION_CODES.N)
     private fun processApiResponseData(dataArray: JSONArray, date: String, stationId: String) {
         try {
@@ -769,17 +863,12 @@ class DispenserSaleFragment : Fragment() {
                     val hourStart = item.optString("hour_start", "")
                     val firstReadTime = item.optString("first_read_time", "")
 
-                    // Map dispenser ID to display name
                     val dispenserName = mapDispenserKeyToName(dispenserIdRaw)
-
-                    // Determine shift from hour_start timestamp
                     val shiftName = getShiftFromHourStart(hourStart)
 
                     Log.d("DispenserSalesGraph", "Item $i: Dispenser=$dispenserName, Nozzle=$nozzle, Sales=$salesKg, Shift=$shiftName")
 
-                    // Only add non-zero sales
                     if (salesKg > 0.0) {
-                        // Check if this exact data point already exists
                         val existingData = salesData.find {
                             it.date == formattedDisplayDate &&
                                     it.shift == shiftName &&
@@ -812,6 +901,7 @@ class DispenserSaleFragment : Fragment() {
         }
     }
 
+
     // Add this helper function to determine shift from hour_start timestamp
     private fun getShiftFromHourStart(hourStart: String): String {
         try {
@@ -831,7 +921,7 @@ class DispenserSaleFragment : Fragment() {
         }
     }
 
-    // Update the fetchDateRangeDataForStation to use the new processing
+
     @RequiresApi(Build.VERSION_CODES.N)
     private fun fetchDateRangeDataForStation(
         gaId: String,
@@ -841,30 +931,71 @@ class DispenserSaleFragment : Fragment() {
         stationId: String,
         onComplete: () -> Unit
     ) {
-        val dateList = generateDateRange(startDate, endDate)
-        var completedCalls = 0
-        val totalCalls = dateList.size
+        // Validate range length and notify user
+        val totalDays = daysBetween(startDate, endDate)
+        if (totalDays <= 0) {
+            activity?.runOnUiThread { showError("Invalid date range") }
+            onComplete()
+            return
+        }
+        if (totalDays > MAX_DATE_RANGE_DAYS) {
+            activity?.runOnUiThread {
+                Toast.makeText(requireContext(),
+                    "Date range terlalu bada. Max $MAX_DATE_RANGE_DAYS din allowed. Pehle $MAX_DATE_RANGE_DAYS din hi load kiye jaenge.",
+                    Toast.LENGTH_LONG).show()
+            }
+        }
 
-        for (date in dateList) {
+        // Generate capped list (this will only include up to MAX_DATE_RANGE_DAYS)
+        val dateList = generateDateRange(startDate, endDate, MAX_DATE_RANGE_DAYS)
+        if (dateList.isEmpty()) {
+            onComplete()
+            return
+        }
+
+        // Sequential fetch to avoid too many concurrent calls / memory spikes
+        var idx = 0
+
+        fun fetchNext() {
+            if (idx >= dateList.size) {
+                onComplete()
+                return
+            }
+            val date = dateList[idx]
+            Log.d("DispenserSalesGraph", "Sequential fetch for $date (${idx+1}/${dateList.size})")
             fetchSalesResult(gaId, date, date, companyId, stationId) { summaryJson ->
-                completedCalls++
-
-                val success = summaryJson.optBoolean("success", false)
-                val hasError = summaryJson.optBoolean("error", true)
-
-                if (success && !hasError) {
-                    val dataArray = summaryJson.optJSONArray("data")
-                    if (dataArray != null && dataArray.length() > 0) {
-                        processApiResponseData(dataArray, date, stationId)
+                try {
+                    val success = summaryJson.optBoolean("success", false)
+                    val hasError = summaryJson.optBoolean("error", true)
+                    if (success && !hasError) {
+                        val dataArray = summaryJson.optJSONArray("data")
+                        if (dataArray != null && dataArray.length() > 0) {
+                            // use new unified processor (handles arrays)
+                            processApiResponseData(dataArray, date, stationId)
+                        }
+                    } else {
+                        Log.w("DispenserSalesGraph", "No or error data for $date -> ${summaryJson.optString("message")}")
                     }
-                }
-
-                if (completedCalls == totalCalls) {
-                    onComplete()
+                } catch (e: Exception) {
+                    Log.e("DispenserSalesGraph", "Error processing day $date: ${e.message}", e)
+                } finally {
+                    // small delay optional to ease server / UI (0-200ms)
+                    idx++
+                    // Run next fetch on background thread to keep stack shallow
+                    Thread {
+                        Thread.sleep(50) // small throttle
+                        fetchNext()
+                    }.start()
                 }
             }
         }
+
+        // Start sequence
+        fetchNext()
     }
+
+
+
     @RequiresApi(Build.VERSION_CODES.N)
     private fun fetchDateRangeData(
         gaId: String,
@@ -1068,10 +1199,16 @@ class DispenserSaleFragment : Fragment() {
         updateStatisticsWithData(salesData, shiftData)
     }
 
+    // 6. Update all chart update functions to use thread-safe copies
     private fun updateLineChartWithData(salesDataList: List<SalesDataPoint>) {
         Log.d("DispenserSalesGraph", "Updating line chart with ${salesDataList.size} data points")
 
-        if (salesDataList.isEmpty()) {
+        // Create thread-safe copy
+        val salesCopy = synchronized(salesData) {
+            ArrayList(salesDataList)
+        }
+
+        if (salesCopy.isEmpty()) {
             Log.w("DispenserSalesGraph", "No sales data for line chart")
             salesLineChart.clear()
             salesLineChart.invalidate()
@@ -1079,9 +1216,10 @@ class DispenserSaleFragment : Fragment() {
         }
 
         try {
-            val dispenserGroups = salesDataList.groupBy { it.dispenser }
-            val uniqueDates = salesDataList.map { it.date }.distinct().sorted()
+            val dispenserGroups = salesCopy.groupBy { it.dispenser }
+            val uniqueDates = salesCopy.map { it.date }.distinct().sorted()
 
+            // Rest of the chart code remains same...
             Log.d("DispenserSalesGraph", "Unique dates: $uniqueDates")
             Log.d("DispenserSalesGraph", "Dispenser groups: ${dispenserGroups.keys}")
 
@@ -1326,11 +1464,15 @@ class DispenserSaleFragment : Fragment() {
             Log.e("DispenserSalesGraph", "Error updating daily sales chart: ${e.message}", e)
         }
     }
-
     private fun updateStatisticsWithData(salesDataList: List<SalesDataPoint>, shiftDataMap: Map<String, Double>) {
         Log.d("DispenserSalesGraph", "Updating statistics")
 
-        if (salesDataList.isEmpty()) {
+        // Create a thread-safe copy for iteration
+        val salesCopy = synchronized(salesData) {
+            ArrayList(salesDataList)
+        }
+
+        if (salesCopy.isEmpty()) {
             tvTotalSales.text = "0"
             tvAvgDaily.text = "0"
             tvBestShift.text = "-"
@@ -1338,11 +1480,11 @@ class DispenserSaleFragment : Fragment() {
         }
 
         // Calculate total sales
-        val totalSales = salesDataList.sumOf { it.sale }
+        val totalSales = salesCopy.sumOf { it.sale }
         tvTotalSales.text = String.format("%.1f", totalSales)
 
         // Calculate average daily sales
-        val uniqueDates = salesDataList.map { it.date }.distinct().size
+        val uniqueDates = salesCopy.map { it.date }.distinct().size
         val avgDaily = if (uniqueDates > 0) totalSales / uniqueDates else 0.0
         tvAvgDaily.text = String.format("%.1f", avgDaily)
 
@@ -1390,15 +1532,30 @@ class DispenserSaleFragment : Fragment() {
     }
 
     private fun showError(message: String) {
-        showLoading(false)
-        tvStatus.visibility = View.VISIBLE
-        tvStatus.text = "Error: $message"
-        tvStatus.setTextColor(Color.RED)
-        llChartsContainer.visibility = View.GONE
+        // Only update UI if fragment still attached and view exists
+        activity?.runOnUiThread {
+            if (!isAdded || view == null) {
+                Log.e("DispenserSalesGraph", "Fragment not attached, skipping showError: $message")
+                return@runOnUiThread
+            }
 
-        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
-        Log.e("DispenserSalesGraph", "Showing error: $message")
+            showLoading(false)
+            tvStatus.visibility = View.VISIBLE
+            tvStatus.text = "Error: $message"
+            tvStatus.setTextColor(Color.RED)
+            llChartsContainer.visibility = View.GONE
+
+            // Use safe context reference
+            val ctx = context
+            if (ctx != null) {
+                Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+            } else {
+                Log.w("DispenserSalesGraph", "Context is null, can't show Toast")
+            }
+            Log.e("DispenserSalesGraph", "Showing error: $message")
+        }
     }
+
 
 
 }
