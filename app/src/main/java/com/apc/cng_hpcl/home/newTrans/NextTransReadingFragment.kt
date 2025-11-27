@@ -14,11 +14,13 @@ import androidx.fragment.app.activityViewModels
 import androidx.navigation.Navigation
 import androidx.navigation.fragment.findNavController
 import com.android.volley.*
-import com.android.volley.toolbox.StringRequest
 import com.android.volley.toolbox.Volley
+import com.apc.cng_hpcl.ImageUpload.VolleyMultipartRequest
 import com.apc.cng_hpcl.R
 import com.apc.cng_hpcl.databinding.NextTransReadingFragBinding
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
 
 class NextTransReadingFragment : Fragment() {
 
@@ -34,12 +36,14 @@ class NextTransReadingFragment : Fragment() {
     private var dbsId: String = ""
     private var stage: Int = 0
 
-    // Store pressure reading, image URL, and captured image
+    // Store pressure reading, image URL, captured image, and gauge model
     private var pressureReading: String? = null
     private var pressureImageUrl: String? = null
     private var capturedImageBitmap: Bitmap? = null
+    private var selectedGaugeModel: String? = null
+    private var nearestStationId: String? = null
 
-    private val RESIDUAL_API_URL = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser/API/lcv_residual_gas_api.php?action=calculate_residual"
+    private val RESIDUAL_API_URL = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser/API/lcv_residual_gas_api.php"
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -97,6 +101,7 @@ class NextTransReadingFragment : Fragment() {
     private fun observeStationData() {
         vm.stationId.observe(viewLifecycleOwner) { stationId ->
             if (!stationId.isNullOrEmpty()) {
+                nearestStationId = stationId
                 binding.stageTv.visibility = View.VISIBLE
                 binding.stageTv.text = "स्टेशन: $stationId"
                 Log.d("ReadingFrag", "Station ID: $stationId")
@@ -116,11 +121,19 @@ class NextTransReadingFragment : Fragment() {
                 }
             }
 
-            // Observe image URL
+            // Observe image URL from API
             handle.getLiveData<String>("imageUrl").observe(viewLifecycleOwner) { imageUrl ->
                 if (imageUrl != null) {
                     pressureImageUrl = imageUrl
                     Log.d("ReadingFrag", "Received imageUrl: $imageUrl")
+                }
+            }
+
+            // Observe gauge model
+            handle.getLiveData<String>("gaugeModel").observe(viewLifecycleOwner) { gaugeModel ->
+                if (gaugeModel != null) {
+                    selectedGaugeModel = gaugeModel
+                    Log.d("ReadingFrag", "Received gauge model: $gaugeModel")
                 }
             }
 
@@ -135,7 +148,7 @@ class NextTransReadingFragment : Fragment() {
                         binding.pressureGuage.setImageBitmap(capturedImageBitmap)
                         binding.pressureGuage.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
 
-                        Log.d("ReadingFrag", "Captured image displayed")
+                        Log.d("ReadingFrag", "Captured image displayed in pressure gauge")
                         Toast.makeText(requireContext(), "✓ Image captured", Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
                         Log.e("ReadingFrag", "Error decoding image: ${e.message}")
@@ -158,6 +171,11 @@ class NextTransReadingFragment : Fragment() {
             return
         }
 
+        if (capturedImageBitmap == null) {
+            Toast.makeText(requireContext(), "Please capture gauge image first!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         if (lcv.isEmpty()) {
             Toast.makeText(requireContext(), "LCV number missing!", Toast.LENGTH_SHORT).show()
             return
@@ -166,19 +184,122 @@ class NextTransReadingFragment : Fragment() {
         binding.updateBt.isEnabled = false
         binding.updateBt.text = "Processing..."
 
-        submitResidualGas(gasTransferred, lcv)
+        // First upload the image to server, then submit residual gas data
+        uploadImageToServer(gasTransferred)
     }
 
-    private fun submitResidualGas(gasTransferred: String, lcvNo: String) {
-        val url = "$RESIDUAL_API_URL&gas_transferred=$gasTransferred&lcv_no=$lcvNo"
+    private fun uploadImageToServer(gasTransferred: String) {
+        val bitmap = capturedImageBitmap
+        if (bitmap == null) {
+            Toast.makeText(requireContext(), "No image to upload", Toast.LENGTH_SHORT).show()
+            resetButton()
+            return
+        }
 
-        Log.d("ReadingFrag", "API URL: $url")
+        Log.d("ReadingFrag", "Uploading image to server...")
 
-        val request = object : StringRequest(
+        // Convert bitmap to JPEG bytes
+        val byteArrayOutputStream = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, byteArrayOutputStream)
+        val imageBytes = byteArrayOutputStream.toByteArray()
+
+        val uploadUrl = "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser/API/upload_gauge_image.php"
+
+        val request = object : VolleyMultipartRequest(
+            Method.POST,
+            uploadUrl,
+            Response.Listener<NetworkResponse> { response ->
+                handleImageUploadSuccess(String(response.data), gasTransferred)
+            },
+            Response.ErrorListener { error ->
+                handleImageUploadError(error, gasTransferred)
+            }
+        ) {
+            override fun getParams(): MutableMap<String, String> {
+                return hashMapOf(
+                    "lcv_no" to lcv,
+                    "trans_id" to transId,
+                    "gauge_model" to (selectedGaugeModel ?: "BAUMER"),
+                    "station_id" to (nearestStationId ?: ""),
+                    "reading" to (pressureReading ?: "")
+                )
+            }
+
+            override fun getByteData(): MutableMap<String, DataPart> {
+                return hashMapOf(
+                    "gauge_image" to DataPart(
+                        "gauge_${lcv}_${System.currentTimeMillis()}.jpg",
+                        imageBytes,
+                        "image/jpeg"
+                    )
+                )
+            }
+
+            override fun getHeaders(): MutableMap<String, String> {
+                return hashMapOf(
+                    "Accept" to "application/json",
+                    "Connection" to "close"
+                )
+            }
+        }
+
+        request.retryPolicy = DefaultRetryPolicy(
+            60000,
+            0,
+            DefaultRetryPolicy.DEFAULT_BACKOFF_MULT
+        )
+
+        Volley.newRequestQueue(requireContext()).add(request)
+    }
+
+    private fun handleImageUploadSuccess(response: String, gasTransferred: String) {
+        Log.d("ReadingFrag", "Image upload response: $response")
+
+        try {
+            val json = JSONObject(response)
+            val status = json.optString("status", "")
+
+            if (status == "success") {
+                val uploadedImageUrl = json.optString("image_url", "")
+                Log.d("ReadingFrag", "Image uploaded successfully: $uploadedImageUrl")
+
+                // Now submit residual gas data with all info
+                submitResidualGas(gasTransferred, uploadedImageUrl)
+            } else {
+                val errorMsg = json.optString("message", "Image upload failed")
+                Toast.makeText(requireContext(), errorMsg, Toast.LENGTH_LONG).show()
+                resetButton()
+            }
+        } catch (e: Exception) {
+            Log.e("ReadingFrag", "Error parsing image upload response: ${e.message}")
+            // Continue with residual gas submission even if image upload parsing fails
+            submitResidualGas(gasTransferred, pressureImageUrl ?: "")
+        }
+    }
+
+    private fun handleImageUploadError(error: VolleyError, gasTransferred: String) {
+        Log.e("ReadingFrag", "Image upload error: ${error.message}")
+
+        // Continue with residual gas submission even if image upload fails
+        Toast.makeText(requireContext(), "Image upload failed, continuing...", Toast.LENGTH_SHORT).show()
+        submitResidualGas(gasTransferred, pressureImageUrl ?: "")
+    }
+
+    private fun submitResidualGas(gasTransferred: String, uploadedImageUrl: String) {
+        val url = "$RESIDUAL_API_URL?action=calculate_residual"
+
+        Log.d("ReadingFrag", "Submitting residual gas data...")
+        Log.d("ReadingFrag", "Gas Transferred: $gasTransferred")
+        Log.d("ReadingFrag", "LCV No: $lcv")
+        Log.d("ReadingFrag", "Station ID: $nearestStationId")
+        Log.d("ReadingFrag", "Gauge Model: $selectedGaugeModel")
+        Log.d("ReadingFrag", "Image URL: $uploadedImageUrl")
+
+        val request = object : VolleyMultipartRequest(
             Method.POST,
             url,
-            Response.Listener { response ->
-                handleAPISuccess(response)
+            Response.Listener<NetworkResponse> { response ->
+                handleAPISuccess(String(response.data))
             },
             Response.ErrorListener { error ->
                 handleAPIError(error)
@@ -187,13 +308,22 @@ class NextTransReadingFragment : Fragment() {
             override fun getParams(): MutableMap<String, String> {
                 return hashMapOf(
                     "gas_transferred" to gasTransferred,
-                    "lcv_no" to lcvNo
+                    "lcv_no" to lcv,
+                    "station_id" to (nearestStationId ?: ""),
+                    "gauge_model" to (selectedGaugeModel ?: "BAUMER"),
+                    "image_url" to uploadedImageUrl,
+                    "trans_id" to transId,
+                    "mgs_id" to mgsId,
+                    "dbs_id" to dbsId,
+                    "stage" to stage.toString(),
+                    "operator_id" to username
                 )
             }
 
             override fun getHeaders(): MutableMap<String, String> {
                 return hashMapOf(
-                    "Content-Type" to "application/x-www-form-urlencoded"
+                    "Content-Type" to "application/x-www-form-urlencoded",
+                    "Accept" to "application/json"
                 )
             }
         }
@@ -216,7 +346,7 @@ class NextTransReadingFragment : Fragment() {
             val message = json.optString("message", "Success")
 
             if (status == "success" || json.has("residual_gas")) {
-                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), "✓ $message", Toast.LENGTH_SHORT).show()
                 navigateToNewDash()
             } else {
                 val errorMsg = json.optString("error", "Failed to submit data")
@@ -232,12 +362,24 @@ class NextTransReadingFragment : Fragment() {
 
     private fun handleAPIError(error: VolleyError) {
         Log.e("ReadingFrag", "API Error: ${error.message}")
+        error.printStackTrace()
 
         val errorMessage = when (error) {
             is NoConnectionError -> "No internet connection"
             is TimeoutError -> "Request timeout"
             is ServerError -> "Server error"
             else -> "Failed to submit data"
+        }
+
+        // Try to extract more error info
+        if (error.networkResponse != null) {
+            try {
+                val statusCode = error.networkResponse.statusCode
+                val resBody = String(error.networkResponse.data, StandardCharsets.UTF_8)
+                Log.e("ReadingFrag", "Error Response ($statusCode): $resBody")
+            } catch (e: Exception) {
+                Log.e("ReadingFrag", "Error parsing error response: ${e.message}")
+            }
         }
 
         Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show()

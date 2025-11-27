@@ -11,6 +11,8 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.camera.core.*
@@ -18,9 +20,11 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.activityViewModels
 import androidx.navigation.fragment.findNavController
 import com.android.volley.*
 import com.android.volley.toolbox.Volley
+import com.apc.cng_hpcl.ImageUpload.EndPoints
 import com.apc.cng_hpcl.ImageUpload.VolleyMultipartRequest
 import com.apc.cng_hpcl.R
 import com.apc.cng_hpcl.databinding.NewTransPhotoFragBinding
@@ -33,6 +37,8 @@ class SimplifiedPhotoFragment : Fragment() {
 
     private var _binding: NewTransPhotoFragBinding? = null
     private val binding get() = _binding!!
+
+    private val vm: TransViewModel by activityViewModels()
 
     private lateinit var imageCapture: ImageCapture
     private lateinit var cameraProvider: ProcessCameraProvider
@@ -51,6 +57,9 @@ class SimplifiedPhotoFragment : Fragment() {
     private var stage: Int = 0
     private var type: Int = -1
     private var url: String = ""
+
+    // Selected gauge model
+    private var selectedGaugeModel: String = "BAUMER"
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -74,10 +83,48 @@ class SimplifiedPhotoFragment : Fragment() {
             stage = it.getInt("stage", 0)
         }
 
-        url = "https://www.cng-suvidha.in/gauges_model/pressure/pressure_baumer_api_v2.php"
+        // Default URL (will be updated based on selection)
+        url = EndPoints.UPLOAD_URL_PRESSURE_BAUMER
 
         initializeViews()
+        setupGaugeModelSpinner()
         setupCamera()
+    }
+
+    private fun setupGaugeModelSpinner() {
+        val gaugeModels = arrayOf("BAUMER", "RADIX", "WIKA")
+
+        val adapter = ArrayAdapter(
+            requireContext(),
+            android.R.layout.simple_spinner_item,
+            gaugeModels
+        )
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+
+        binding.gaugeModelSpinner.adapter = adapter
+
+        binding.gaugeModelSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedGaugeModel = gaugeModels[position]
+
+                // Update URL based on selected model
+                url = when (selectedGaugeModel) {
+                    "BAUMER" -> EndPoints.UPLOAD_URL_PRESSURE_BAUMER
+                    "RADIX" -> EndPoints.UPLOAD_URL_PRESSURE_RADIX
+                    "WIKA" -> EndPoints.UPLOAD_URL_PRESSURE_WIKA
+                    else -> EndPoints.UPLOAD_URL_PRESSURE_BAUMER
+                }
+
+                Log.d("PhotoFrag", "Selected Model: $selectedGaugeModel, URL: $url")
+                Toast.makeText(requireContext(), "Model: $selectedGaugeModel", Toast.LENGTH_SHORT).show()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {
+                // Default to BAUMER
+                selectedGaugeModel = "BAUMER"
+                url = EndPoints.UPLOAD_URL_PRESSURE_BAUMER
+            }
+        }
     }
 
     private fun initializeViews() {
@@ -383,6 +430,8 @@ class SimplifiedPhotoFragment : Fragment() {
         binding.subBt.isEnabled = false
         binding.prevTv.isEnabled = false
 
+        Log.d("PhotoFrag", "Uploading to: $url")
+        Log.d("PhotoFrag", "Selected Model: $selectedGaugeModel")
         Log.d("PhotoFrag", "Uploading bitmap: ${bitmap.width}x${bitmap.height}")
 
         // Convert bitmap to high-quality JPEG bytes
@@ -412,7 +461,7 @@ class SimplifiedPhotoFragment : Fragment() {
                 // This prevents double compression and maintains quality
                 return hashMapOf(
                     "img" to DataPart(
-                        "gauge_image_${System.currentTimeMillis()}.jpg",
+                        "gauge_${selectedGaugeModel.lowercase()}_${System.currentTimeMillis()}.jpg",
                         imageBytes,  // Pre-compressed bytes
                         "image/jpeg"
                     )
@@ -520,6 +569,7 @@ class SimplifiedPhotoFragment : Fragment() {
                 set("imageUrl", imageUrl)
                 set("imageBase64", imageBase64)
                 set("type", type)
+                set("gaugeModel", selectedGaugeModel) // Pass selected gauge model
             }
 
             findNavController().popBackStack()

@@ -18,7 +18,6 @@ public class EndPoints {
     public static final String UPLOAD_URL_TEMP_RADIX = ROOT_URL + "/gauges_model/temperature/temp_radix_api_v2.php";
     public static final String UPLOAD_URL_TEMP_BAUMER = ROOT_URL + "/gauges_model/temperature/temp_baumer_api_v2.php";
     public static final String UPLOAD_URL_TEMP_GENERAL = ROOT_URL + "/gauges_model/temperature/temp_general_api_v2.php";
-
     public static final String UPLOAD_URL_PIPELINE = ROOT_URL + "/backend/pipe/pipe_api.php";
     public static final String UPLOAD_URL_WATER_METER = ROOT_URL + "/backend/water/water_meter_api.php";
     public static final String UPLOAD_URL_MODEL_CHOOSER = ROOT_URL + "/backend/Pressure/model_api.php";
