@@ -1,8 +1,6 @@
 package com.apc.cng_hpcl.ui.driver;
 
 import android.content.Context;
-import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -26,20 +24,17 @@ import com.android.volley.VolleyError;
 import com.android.volley.toolbox.StringRequest;
 import com.android.volley.toolbox.Volley;
 import com.apc.cng_hpcl.R;
-import com.apc.cng_hpcl.home.newTrans.NewTransActivity;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public class DriverFragment extends Fragment {
     private static final String TAG = "DriverFragment";
-
-    // LCV API (use the URL you gave)
     private static final String LCV_API_URL =
             "https://www.cng-suvidha.in/CNGPortal/staging_test_dispenser/dispenser//API/lcv_api.php?apicall=readLCV";
 
@@ -48,6 +43,7 @@ public class DriverFragment extends Fragment {
     private Spinner lcvSpinner;
     private Button submitButton;
     private List<String> lcvList;
+    private HashMap<String, String> lcvCapacityMap; // Store LCV -> Capacity mapping
     private NavController navController;
 
     @Override
@@ -61,7 +57,6 @@ public class DriverFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater,
                              @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
-        // IMPORTANT: inflate the fragment layout (must match nav_graph / tools:layout)
         root = inflater.inflate(R.layout.activity_driver, container, false);
         return root;
     }
@@ -70,7 +65,6 @@ public class DriverFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        // Get NavController - use the view passed to this method
         try {
             navController = Navigation.findNavController(view);
         } catch (IllegalStateException e) {
@@ -79,7 +73,6 @@ public class DriverFragment extends Fragment {
             return;
         }
 
-        // Bind views
         lcvSpinner = view.findViewById(R.id.lcv_spinner);
         submitButton = view.findViewById(R.id.button_submit);
 
@@ -90,7 +83,9 @@ public class DriverFragment extends Fragment {
         }
 
         lcvList = new ArrayList<>();
+        lcvCapacityMap = new HashMap<>();
         lcvList.add("Select LCV Number");
+
         ArrayAdapter<String> adapter = new ArrayAdapter<>(mContext, android.R.layout.simple_spinner_item, lcvList);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         lcvSpinner.setAdapter(adapter);
@@ -125,17 +120,27 @@ public class DriverFragment extends Fragment {
                             }
 
                             lcvList.clear();
+                            lcvCapacityMap.clear();
                             lcvList.add("Select LCV Number");
 
                             if (dataArr != null) {
                                 for (int i = 0; i < dataArr.length(); i++) {
                                     JSONObject it = dataArr.optJSONObject(i);
                                     if (it == null) continue;
+
                                     String lcv = it.optString("Lcv_Num", "").trim();
                                     if (lcv.isEmpty()) {
                                         lcv = it.optString("LCV_Num", it.optString("lcv", ""));
                                     }
-                                    if (!lcv.isEmpty()) lcvList.add(lcv);
+
+                                    // ✅ Fetch Cascade_Capacity
+                                    String capacity = it.optString("Cascade_Capacity", "0");
+
+                                    if (!lcv.isEmpty()) {
+                                        lcvList.add(lcv);
+                                        lcvCapacityMap.put(lcv, capacity);
+                                        Log.d(TAG, "LCV: " + lcv + ", Capacity: " + capacity);
+                                    }
                                 }
                             } else {
                                 Log.w(TAG, "No 'data' array in LCV response");
@@ -165,16 +170,18 @@ public class DriverFragment extends Fragment {
     private void navigateToReadingFragment(String lcvNumber) {
         Log.d(TAG, "Navigating to reading screen for LCV: " + lcvNumber);
 
-        // Create bundle with required data
+        // ✅ Get capacity for this LCV
+        String capacity = lcvCapacityMap.getOrDefault(lcvNumber, "0");
+
         Bundle bundle = new Bundle();
         bundle.putString("username", lcvNumber);
         bundle.putString("lcv", lcvNumber);
+        bundle.putString("cascade_capacity", capacity); // ✅ Pass capacity
         bundle.putString("transId", "TRANS_" + System.currentTimeMillis());
         bundle.putString("mgsId", "");
         bundle.putString("dbsId", "");
         bundle.putInt("stage", 0);
 
-        // Navigate using NavController
         try {
             navController.navigate(R.id.action_driverFragment_to_readingFragment, bundle);
         } catch (Exception e) {
@@ -182,5 +189,4 @@ public class DriverFragment extends Fragment {
             Toast.makeText(mContext, "Navigation error. Please check nav_graph.xml", Toast.LENGTH_LONG).show();
         }
     }
-
 }
